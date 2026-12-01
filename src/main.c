@@ -1,5 +1,6 @@
 #include <ncurses.h>
 #include "menu.h"
+#include "usuarios.h"
 
 int main(void) {
     initscr();
@@ -15,7 +16,9 @@ int main(void) {
         init_pair(3, COLOR_YELLOW, COLOR_BLACK);
     }
 
-    mostrar_menu();
+    if (login_usuario()) {
+        mostrar_menu();
+    }
 
     endwin();
     return 0;

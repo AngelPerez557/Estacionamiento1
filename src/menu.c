@@ -1,6 +1,7 @@
 #include <ncurses.h>
 #include "menu.h"
 #include "clientes.h"
+#include "usuarios.h"
 
 static void mostrar_seleccion(const char *opcion) {
     WINDOW *popup = newwin(7, 46, 8, 29);
@@ -112,14 +113,18 @@ void mostrar_menu(void) {
             seleccionado = (seleccionado == total_opciones - 1) ? 0 : seleccionado + 1;
         } else if (tecla >= '1' && tecla <= '8') {
             seleccionado = tecla - '1';
-            if (seleccionado == 2) {
+            if (seleccionado == 0) {
+                login_usuario();
+            } else if (seleccionado == 2) {
                 modulo_clientes();
             } else {
                 mostrar_seleccion(opciones[seleccionado]);
             }
         } else if (tecla == 10 || tecla == 13 || tecla == KEY_ENTER) {
             if (seleccionado == 8) break; // Opcion 0. Salir
-            if (seleccionado == 2) {
+            if (seleccionado == 0) {
+                login_usuario();
+            } else if (seleccionado == 2) {
                 modulo_clientes();
             } else {
                 mostrar_seleccion(opciones[seleccionado]);
