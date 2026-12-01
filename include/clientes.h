@@ -1,0 +1,6 @@
+#ifndef CLIENTES_H
+#define CLIENTES_H
+
+void modulo_clientes(void);
+
+#endif
