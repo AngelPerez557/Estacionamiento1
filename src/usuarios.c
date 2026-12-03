@@ -1,14 +1,13 @@
 #include <ncurses.h>
 #include <stdio.h>
 #include <string.h>
-#include <ctype.h>
 #include "usuarios.h"
 #include "auditoria.h"
+#include "ui.h"
 
 #define ARCHIVO_USUARIOS "usuarios.dat"
 #define MAX_USUARIOS     50
 #define MAX_INTENTOS     3
-#define CTRLN             14   // Ctrl+N
 
 typedef struct {
     char nombre[21];
@@ -67,45 +66,9 @@ static void cargar_usuarios(void) {
     }
 }
 
-// Funcion auxiliar para leer texto dentro de una caja dibujada.
-// Si oculto != 0, cada caracter se muestra como '*' (campo de contrasena).
-static void leer_campo(WINDOW *win, int y, int x, char *buffer, int max_len, int oculto) {
-    int pos = 0;
-    int ch;
-
-    memset(buffer, 0, max_len + 1);
-    curs_set(1);
-
-    wattron(win, COLOR_PAIR(2));
-    for (int i = 0; i < max_len; i++) {
-        mvwaddch(win, y, x + i, ' ');
-    }
-    wmove(win, y, x);
-    wrefresh(win);
-
-    while (1) {
-        ch = wgetch(win);
-
-        if (ch == 10 || ch == 13 || ch == KEY_ENTER) {
-            break;
-        } else if (ch == KEY_BACKSPACE || ch == 127 || ch == 8) {
-            if (pos > 0) {
-                pos--;
-                buffer[pos] = '\0';
-                mvwaddch(win, y, x + pos, ' ');
-                wmove(win, y, x + pos);
-                wrefresh(win);
-            }
-        } else if (isprint(ch) && pos < max_len) {
-            buffer[pos++] = (char)ch;
-            buffer[pos] = '\0';
-            mvwaddch(win, y, x + pos - 1, oculto ? '*' : (char)ch);
-            wrefresh(win);
-        }
-    }
-
-    wattroff(win, COLOR_PAIR(2));
-    curs_set(0);
+int usuarios_total(void) {
+    cargar_usuarios();
+    return total_usuarios;
 }
 
 const char *usuario_actual(void) {
@@ -120,8 +83,8 @@ int login_usuario(void) {
     int intentos = 0;
     int acceso = 0;
 
-    WINDOW *win = newwin(13, 50, 3, 15);
-    keypad(win, TRUE);
+    while (ui_pantalla_insuficiente()) { /* esperar a que agranden la ventana */ }
+    WINDOW *win = ui_ventana_centrada(13, 50);
 
     while (intentos < MAX_INTENTOS) {
         werase(win);
@@ -141,8 +104,8 @@ int login_usuario(void) {
         wattroff(win, COLOR_PAIR(3));
         wrefresh(win);
 
-        leer_campo(win, 4, 17, usuario, 20, 0);
-        leer_campo(win, 6, 17, contrasena, 20, 1);
+        ui_leer_campo(win, 4, 17, usuario, 20, 0);
+        ui_leer_campo(win, 6, 17, contrasena, 20, 2);
 
         int encontrado = 0;
         for (int i = 0; i < total_usuarios; i++) {
@@ -216,11 +179,11 @@ static void formulario_nuevo_usuario(WINDOW *win) {
 
         mvwhline(win, 11, 1, ACS_HLINE, 66);
         wattron(win, COLOR_PAIR(3));
-        mvwprintw(win, 12, 3, "[ENTER] Siguiente campo / Guardar   [ESC en Usuario] Cancelar");
+        mvwprintw(win, 12, 3, "[ENTER] Siguiente campo / Guardar   [Usuario vacio] Cancelar");
         wattroff(win, COLOR_PAIR(3));
         wrefresh(win);
 
-        leer_campo(win, 4, 18, nombre, 20, 0);
+        ui_leer_campo(win, 4, 18, nombre, 20, 0);
 
         if (strlen(nombre) == 0) {
             break; // El usuario no escribio nada: se cancela el alta.
@@ -234,8 +197,8 @@ static void formulario_nuevo_usuario(WINDOW *win) {
             }
         }
 
-        leer_campo(win, 6, 18, clave, 20, 1);
-        leer_campo(win, 8, 18, rol, 15, 0);
+        ui_leer_campo(win, 6, 18, clave, 20, 2);
+        ui_leer_campo(win, 8, 18, rol, 15, 0);
         if (strlen(rol) == 0) strcpy(rol, "Operador");
 
         if (duplicado || strlen(clave) == 0 || total_usuarios >= MAX_USUARIOS) {
@@ -286,25 +249,32 @@ static void formulario_nuevo_usuario(WINDOW *win) {
 void modulo_usuarios(void) {
     cargar_usuarios();
 
-    WINDOW *win = newwin(19, 68, 2, 6);
-    keypad(win, TRUE);
     int inicio = 0;
-    int visibles = 10;
     int tecla;
 
     while (1) {
+        if (ui_pantalla_insuficiente()) continue;
+
+        int filas, columnas;
+        ui_dimensiones(&filas, &columnas);
+        int alto = filas - 4;  if (alto < 19) alto = 19;
+        int ancho = columnas - 8; if (ancho < 68) ancho = 68;
+
+        WINDOW *win = ui_ventana_centrada(alto, ancho);
+        int visibles = alto - 10; if (visibles < 3) visibles = 3;
+
         werase(win);
         box(win, 0, 0);
 
         wattron(win, COLOR_PAIR(1) | A_BOLD);
         mvwprintw(win, 1, 3, "MODULO DE USUARIOS - LISTADO");
         wattroff(win, COLOR_PAIR(1) | A_BOLD);
-        mvwhline(win, 2, 1, ACS_HLINE, 66);
+        mvwhline(win, 2, 1, ACS_HLINE, ancho - 2);
 
         wattron(win, A_BOLD);
         mvwprintw(win, 3, 2, "%-20s %-16s %s", "USUARIO", "ROL", "SESION");
         wattroff(win, A_BOLD);
-        mvwhline(win, 4, 1, ACS_HLINE, 66);
+        mvwhline(win, 4, 1, ACS_HLINE, ancho - 2);
 
         if (total_usuarios == 0) {
             mvwprintw(win, 6, 3, "No hay usuarios registrados todavia.");
@@ -317,10 +287,10 @@ void modulo_usuarios(void) {
             }
         }
 
-        mvwhline(win, 15, 1, ACS_HLINE, 66);
+        mvwhline(win, alto - 4, 1, ACS_HLINE, ancho - 2);
         wattron(win, COLOR_PAIR(3));
-        mvwprintw(win, 16, 3, "[Ctrl+N] Nuevo usuario   [Flechas] Desplazar   [ESC/Q] Volver");
-        mvwprintw(win, 17, 3, "Total registrados: %d", total_usuarios);
+        mvwprintw(win, alto - 3, 3, "[Ctrl+N] Nuevo usuario   [Flechas] Desplazar   [ESC/Q] Volver");
+        mvwprintw(win, alto - 2, 3, "Total registrados: %d", total_usuarios);
         wattroff(win, COLOR_PAIR(3));
         wrefresh(win);
 
@@ -332,10 +302,12 @@ void modulo_usuarios(void) {
             if (inicio + visibles < total_usuarios) inicio++;
         } else if (tecla == KEY_UP) {
             if (inicio > 0) inicio--;
-        } else if (tecla == 27 || tecla == 'q' || tecla == 'Q') {
+        }
+
+        delwin(win);
+
+        if (tecla == TECLA_ESC || tecla == 'q' || tecla == 'Q') {
             break;
         }
     }
-
-    delwin(win);
 }

@@ -10,4 +10,7 @@ void modulo_usuarios(void);
 // Nombre del usuario con sesion activa (cadena vacia si no hay sesion).
 const char *usuario_actual(void);
 
+// Cantidad de usuarios registrados en el sistema.
+int usuarios_total(void);
+
 #endif
