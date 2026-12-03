@@ -1,9 +1,42 @@
 #include <ncurses.h>
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
 #include "menu.h"
 #include "usuarios.h"
 #include "auditoria.h"
 
+#ifdef _WIN32
+#include <windows.h>
+
+// Permite ejecutar el .exe por doble clic en Windows sin depender de MSYS2:
+// fija TERM y TERMINFO usando una base de datos minima ubicada junto al ejecutable.
+static void configurar_terminal_windows(void) {
+    char ruta[MAX_PATH];
+    DWORD len = GetModuleFileNameA(NULL, ruta, MAX_PATH);
+
+    if (len > 0 && len < MAX_PATH) {
+        char *barra = strrchr(ruta, '\\');
+        if (barra) *barra = '\0';
+
+        if (!getenv("TERMINFO")) {
+            char terminfo[MAX_PATH + 16];
+            snprintf(terminfo, sizeof(terminfo), "%s\\terminfo", ruta);
+            _putenv_s("TERMINFO", terminfo);
+        }
+    }
+
+    if (!getenv("TERM")) {
+        _putenv_s("TERM", "xterm-256color");
+    }
+}
+#endif
+
 int main(void) {
+#ifdef _WIN32
+    configurar_terminal_windows();
+#endif
+
     initscr();
     cbreak();
     noecho();
