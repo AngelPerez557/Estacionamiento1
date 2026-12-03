@@ -26,14 +26,14 @@ void mostrar_menu(void) {
     };
 
     const char *descripciones[] = {
-        "Listado de usuarios del sistema. Ctrl+N agrega uno nuevo.",
+        "Las dos cuentas fijas del sistema: admin y empleado.",
         "Visualizacion de cajones. Ctrl+N nueva entrada, S salida.",
         "Listado de clientes registrados. Ctrl+N agrega uno nuevo.",
-        "Planes semanales/quincenales/mensuales. Ctrl+N agrega uno.",
-        "Historial de cobros. Ctrl+N registra un cobro manual.",
+        "Ctrl+N: busca un cliente y asigna 1/3/5 meses o 1 anio.",
+        "Pago de suscripciones. Ctrl+N busca una y registra el cobro.",
         "Consultas de ingresos, ocupacion y estadisticas.",
         "Ajuste de tarifas, cantidad de espacios y parametros.",
-        "Turnos de operadores. Ctrl+N agrega un turno nuevo.",
+        "Un usuario por dia completo. Tecla E para asignar/cambiar.",
         "Bitacora de todas las acciones realizadas en el sistema.",
         "Cerrar el programa."
     };

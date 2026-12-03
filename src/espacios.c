@@ -6,7 +6,6 @@
 #include <math.h>
 #include "espacios.h"
 #include "configuracion.h"
-#include "pagos.h"
 #include "usuarios.h"
 #include "auditoria.h"
 #include "ui.h"
@@ -156,7 +155,6 @@ static void formulario_salida(WINDOW *win, int indice) {
     double segundos = difftime(time(NULL), e->entrada);
     int horas = (int)ceil(segundos / 3600.0);
     if (horas < 1) horas = 1;
-    double cobro = horas * configuracion_tarifa_hora();
 
     werase(win);
     box(win, 0, 0);
@@ -168,11 +166,11 @@ static void formulario_salida(WINDOW *win, int indice) {
     mvwprintw(win, 4, 4, "Espacio      : %d", e->numero);
     mvwprintw(win, 6, 4, "Placa        : %s", e->placa);
     mvwprintw(win, 8, 4, "Tiempo       : %d hora(s)", horas);
-    mvwprintw(win, 10, 4, "Total a pagar: L. %.2f", cobro);
+    mvwprintw(win, 10, 4, "El parqueo esta cubierto por su suscripcion.");
 
     mvwhline(win, 13, 1, ACS_HLINE, 56);
     wattron(win, COLOR_PAIR(3));
-    mvwprintw(win, 14, 3, "[ENTER] Confirmar salida y cobro   [Otra tecla] Cancelar");
+    mvwprintw(win, 14, 3, "[ENTER] Confirmar salida   [Otra tecla] Cancelar");
     wattroff(win, COLOR_PAIR(3));
     wrefresh(win);
 
@@ -181,12 +179,8 @@ static void formulario_salida(WINDOW *win, int indice) {
         return;
     }
 
-    char concepto[48];
-    snprintf(concepto, sizeof(concepto), "Cobro por estacionamiento (%d h)", horas);
-    pagos_registrar(e->placa, concepto, cobro);
-
     char detalle[80];
-    snprintf(detalle, sizeof(detalle), "Salida registrada: %s, espacio %d, L.%.2f", e->placa, e->numero, cobro);
+    snprintf(detalle, sizeof(detalle), "Salida registrada: %s, espacio %d (%d h)", e->placa, e->numero, horas);
     auditoria_registrar(usuario_actual(), detalle);
 
     e->ocupado = 0;

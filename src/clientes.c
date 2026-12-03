@@ -63,6 +63,20 @@ int clientes_total(void) {
     return total_clientes;
 }
 
+int clientes_listar(ClienteResumen *destino, int max) {
+    cargar_clientes();
+    int n = (total_clientes < max) ? total_clientes : max;
+    for (int i = 0; i < n; i++) {
+        strncpy(destino[i].identidad, clientes[i].identidad, sizeof(destino[i].identidad) - 1);
+        destino[i].identidad[sizeof(destino[i].identidad) - 1] = '\0';
+        strncpy(destino[i].nombre, clientes[i].nombre, sizeof(destino[i].nombre) - 1);
+        destino[i].nombre[sizeof(destino[i].nombre) - 1] = '\0';
+        strncpy(destino[i].placa, clientes[i].placa, sizeof(destino[i].placa) - 1);
+        destino[i].placa[sizeof(destino[i].placa) - 1] = '\0';
+    }
+    return n;
+}
+
 static void formulario_nuevo_cliente(WINDOW *win) {
     char identidad[20];
     char nombre[36];
