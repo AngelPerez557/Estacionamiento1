@@ -2,6 +2,7 @@
 #include "menu.h"
 #include "clientes.h"
 #include "usuarios.h"
+#include "auditoria.h"
 
 static void mostrar_seleccion(const char *opcion) {
     WINDOW *popup = newwin(7, 46, 8, 29);
@@ -20,7 +21,7 @@ static void mostrar_seleccion(const char *opcion) {
 
 void mostrar_menu(void) {
     const char *opciones[] = {
-        "1. Login",
+        "1. Usuarios",
         "2. Espacios",
         "3. Clientes",
         "4. Suscripciones",
@@ -28,22 +29,24 @@ void mostrar_menu(void) {
         "6. Reportes",
         "7. Configuracion",
         "8. Horario",
+        "9. Auditoria",
         "0. Salir"
     };
 
     const char *descripciones[] = {
-        "Inicio de sesion y control de acceso de usuarios.",
+        "Listado de usuarios del sistema. Ctrl+N agrega uno nuevo.",
         "Visualizacion de cajones, entradas y salidas.",
-        "Registro, busqueda y edicion de clientes.",
+        "Listado de clientes registrados. Ctrl+N agrega uno nuevo.",
         "Gestion de planes semanales, quincenales y mensuales.",
         "Cobro de tickets, tarifas y generacion de recibos.",
         "Consultas de ingresos, ocupacion y estadisticas.",
         "Ajuste de tarifas, cantidad de espacios y parametros.",
         "Horarios de atencion y turnos de operadores.",
+        "Bitacora de todas las acciones realizadas en el sistema.",
         "Cerrar el programa."
     };
 
-    int total_opciones = 9;
+    int total_opciones = 10;
     int seleccionado = 0;
     int tecla;
 
@@ -96,7 +99,7 @@ void mostrar_menu(void) {
         werase(win_footer);
         box(win_footer, 0, 0);
         wattron(win_footer, COLOR_PAIR(3));
-        mvwprintw(win_footer, 1, 2, "[Flechas] Mover   [ENTER] Seleccionar   [1-8] Acceso directo   [0/Q] Salir");
+        mvwprintw(win_footer, 1, 2, "[Flechas] Mover   [ENTER] Seleccionar   [1-9] Acceso directo   [0/Q] Salir");
         wattroff(win_footer, COLOR_PAIR(3));
 
         refresh();
@@ -111,21 +114,25 @@ void mostrar_menu(void) {
             seleccionado = (seleccionado == 0) ? total_opciones - 1 : seleccionado - 1;
         } else if (tecla == KEY_DOWN) {
             seleccionado = (seleccionado == total_opciones - 1) ? 0 : seleccionado + 1;
-        } else if (tecla >= '1' && tecla <= '8') {
+        } else if (tecla >= '1' && tecla <= '9') {
             seleccionado = tecla - '1';
             if (seleccionado == 0) {
-                login_usuario();
+                modulo_usuarios();
             } else if (seleccionado == 2) {
                 modulo_clientes();
+            } else if (seleccionado == 8) {
+                modulo_auditoria();
             } else {
                 mostrar_seleccion(opciones[seleccionado]);
             }
         } else if (tecla == 10 || tecla == 13 || tecla == KEY_ENTER) {
-            if (seleccionado == 8) break; // Opcion 0. Salir
+            if (seleccionado == 9) break; // Opcion 0. Salir
             if (seleccionado == 0) {
-                login_usuario();
+                modulo_usuarios();
             } else if (seleccionado == 2) {
                 modulo_clientes();
+            } else if (seleccionado == 8) {
+                modulo_auditoria();
             } else {
                 mostrar_seleccion(opciones[seleccionado]);
             }

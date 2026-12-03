@@ -1,6 +1,7 @@
 #include <ncurses.h>
 #include "menu.h"
 #include "usuarios.h"
+#include "auditoria.h"
 
 int main(void) {
     initscr();
@@ -18,6 +19,7 @@ int main(void) {
 
     if (login_usuario()) {
         mostrar_menu();
+        auditoria_registrar(usuario_actual(), "Cierre de sesion");
     }
 
     endwin();

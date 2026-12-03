@@ -1,7 +1,63 @@
 #include <ncurses.h>
+#include <stdio.h>
 #include <string.h>
 #include <ctype.h>
 #include "clientes.h"
+#include "usuarios.h"
+#include "auditoria.h"
+
+#define ARCHIVO_CLIENTES "clientes.dat"
+#define MAX_CLIENTES      200
+#define CTRLN              14   // Ctrl+N
+
+typedef struct {
+    char identidad[20];
+    char nombre[36];
+    char telefono[16];
+    char placa[12];
+    char vehiculo[26];
+} Cliente;
+
+static Cliente clientes[MAX_CLIENTES];
+static int total_clientes = 0;
+static int datos_cargados = 0;
+
+static void guardar_cliente_en_archivo(const Cliente *c) {
+    FILE *f = fopen(ARCHIVO_CLIENTES, "a");
+    if (!f) return;
+    fprintf(f, "%s;%s;%s;%s;%s\n", c->identidad, c->nombre, c->telefono, c->placa, c->vehiculo);
+    fclose(f);
+}
+
+static void cargar_clientes(void) {
+    if (datos_cargados) return;
+    datos_cargados = 1;
+    total_clientes = 0;
+
+    FILE *f = fopen(ARCHIVO_CLIENTES, "r");
+    if (!f) return;
+
+    char linea[160];
+    while (total_clientes < MAX_CLIENTES && fgets(linea, sizeof(linea), f)) {
+        linea[strcspn(linea, "\n")] = '\0';
+        if (linea[0] == '\0') continue;
+
+        Cliente *c = &clientes[total_clientes];
+        char *p = strtok(linea, ";");
+        strncpy(c->identidad, p ? p : "", sizeof(c->identidad) - 1);
+        p = strtok(NULL, ";");
+        strncpy(c->nombre, p ? p : "", sizeof(c->nombre) - 1);
+        p = strtok(NULL, ";");
+        strncpy(c->telefono, p ? p : "", sizeof(c->telefono) - 1);
+        p = strtok(NULL, ";");
+        strncpy(c->placa, p ? p : "", sizeof(c->placa) - 1);
+        p = strtok(NULL, ";");
+        strncpy(c->vehiculo, p ? p : "", sizeof(c->vehiculo) - 1);
+
+        total_clientes++;
+    }
+    fclose(f);
+}
 
 // Funcion auxiliar para leer texto dentro de una caja dibujada
 static void leer_campo(WINDOW *win, int y, int x, char *buffer, int max_len, int mayusculas) {
@@ -45,27 +101,22 @@ static void leer_campo(WINDOW *win, int y, int x, char *buffer, int max_len, int
     curs_set(0);
 }
 
-void modulo_clientes(void) {
+static void formulario_nuevo_cliente(WINDOW *win) {
     char identidad[20];
     char nombre[36];
     char telefono[16];
     char placa[12];
     char vehiculo[26];
 
-    WINDOW *win = newwin(19, 68, 2, 6);
-    keypad(win, TRUE);
-
     while (1) {
         werase(win);
         box(win, 0, 0);
 
-        // Titulo
         wattron(win, COLOR_PAIR(1) | A_BOLD);
-        mvwprintw(win, 1, 3, "MODULO DE CLIENTES - REGISTRO DE NUEVO CLIENTE");
+        mvwprintw(win, 1, 3, "NUEVO CLIENTE");
         wattroff(win, COLOR_PAIR(1) | A_BOLD);
         mvwhline(win, 2, 1, ACS_HLINE, 66);
 
-        // Etiquetas de los campos
         mvwprintw(win, 4, 4,  "No. Identidad  :");
         mvwprintw(win, 6, 4,  "Nombre Completo:");
         mvwprintw(win, 8, 4,  "Telefono       :");
@@ -94,15 +145,38 @@ void modulo_clientes(void) {
             wrefresh(win);
 
             int op = wgetch(win);
-            if (op == 27) break; // Tecla ESC
+            if (op == 27) return; // Tecla ESC
             continue;
         }
+
+        if (total_clientes >= MAX_CLIENTES) {
+            wattron(win, COLOR_PAIR(3) | A_BOLD);
+            mvwprintw(win, 14, 4, "Limite de clientes alcanzado.");
+            wattroff(win, COLOR_PAIR(3) | A_BOLD);
+            mvwprintw(win, 16, 3, "Presiona cualquier tecla para volver al listado...");
+            wrefresh(win);
+            wgetch(win);
+            return;
+        }
+
+        Cliente *c = &clientes[total_clientes];
+        strcpy(c->identidad, identidad);
+        strcpy(c->nombre, nombre);
+        strcpy(c->telefono, telefono);
+        strcpy(c->placa, placa);
+        strcpy(c->vehiculo, vehiculo);
+        total_clientes++;
+        guardar_cliente_en_archivo(c);
+
+        char detalle[80];
+        snprintf(detalle, sizeof(detalle), "Cliente registrado: %s (%s)", nombre, placa);
+        auditoria_registrar(usuario_actual(), detalle);
 
         // Mostrar resumen del registro capturado
         werase(win);
         box(win, 0, 0);
         wattron(win, COLOR_PAIR(1) | A_BOLD);
-        mvwprintw(win, 1, 3, "CLIENTE CAPTURADO CORRECTAMENTE");
+        mvwprintw(win, 1, 3, "CLIENTE REGISTRADO CORRECTAMENTE");
         wattroff(win, COLOR_PAIR(1) | A_BOLD);
         mvwhline(win, 2, 1, ACS_HLINE, 66);
 
@@ -114,12 +188,67 @@ void modulo_clientes(void) {
 
         mvwhline(win, 15, 1, ACS_HLINE, 66);
         wattron(win, COLOR_PAIR(3));
-        mvwprintw(win, 16, 3, "[N] Registrar otro cliente   |   [Otra tecla] Volver al menu");
+        mvwprintw(win, 16, 3, "[N] Registrar otro cliente   |   [Otra tecla] Volver al listado");
         wattroff(win, COLOR_PAIR(3));
         wrefresh(win);
 
         int seguir = wgetch(win);
         if (seguir != 'n' && seguir != 'N') {
+            return;
+        }
+    }
+}
+
+void modulo_clientes(void) {
+    cargar_clientes();
+
+    WINDOW *win = newwin(19, 68, 2, 6);
+    keypad(win, TRUE);
+    int inicio = 0;
+    int visibles = 10;
+    int tecla;
+
+    while (1) {
+        werase(win);
+        box(win, 0, 0);
+
+        wattron(win, COLOR_PAIR(1) | A_BOLD);
+        mvwprintw(win, 1, 3, "MODULO DE CLIENTES - LISTADO");
+        wattroff(win, COLOR_PAIR(1) | A_BOLD);
+        mvwhline(win, 2, 1, ACS_HLINE, 66);
+
+        wattron(win, A_BOLD);
+        mvwprintw(win, 3, 2, "%-14s %-22s %-10s %s", "IDENTIDAD", "NOMBRE", "PLACA", "VEHICULO");
+        wattroff(win, A_BOLD);
+        mvwhline(win, 4, 1, ACS_HLINE, 66);
+
+        if (total_clientes == 0) {
+            mvwprintw(win, 6, 3, "No hay clientes registrados todavia.");
+        } else {
+            int mostrados = 0;
+            for (int i = inicio; i < total_clientes && mostrados < visibles; i++, mostrados++) {
+                mvwprintw(win, 5 + mostrados, 2, "%-14.14s %-22.22s %-10s %.20s",
+                          clientes[i].identidad, clientes[i].nombre,
+                          clientes[i].placa, clientes[i].vehiculo);
+            }
+        }
+
+        mvwhline(win, 15, 1, ACS_HLINE, 66);
+        wattron(win, COLOR_PAIR(3));
+        mvwprintw(win, 16, 3, "[Ctrl+N] Nuevo cliente   [Flechas] Desplazar   [ESC/Q] Volver");
+        mvwprintw(win, 17, 3, "Total registrados: %d", total_clientes);
+        wattroff(win, COLOR_PAIR(3));
+        wrefresh(win);
+
+        tecla = wgetch(win);
+
+        if (tecla == CTRLN) {
+            formulario_nuevo_cliente(win);
+        } else if (tecla == KEY_DOWN) {
+            if (inicio + visibles < total_clientes) inicio++;
+        } else if (tecla == KEY_UP) {
+            if (inicio > 0) inicio--;
+        } else if (tecla == 27 || tecla == 'q' || tecla == 'Q') {
             break;
         }
     }
