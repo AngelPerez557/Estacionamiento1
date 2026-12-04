@@ -73,20 +73,20 @@ void modulo_configuracion(void) {
     while (1) {
         if (ui_pantalla_insuficiente()) continue;
 
-        WINDOW *win = ui_ventana_centrada(15, 60);
+        WINDOW *win = ui_ventana_centrada(15, 70);
 
         werase(win);
         box(win, 0, 0);
         wattron(win, COLOR_PAIR(1) | A_BOLD);
         mvwprintw(win, 1, 3, "CONFIGURACION DEL SISTEMA");
         wattroff(win, COLOR_PAIR(1) | A_BOLD);
-        mvwhline(win, 2, 1, ACS_HLINE, 58);
+        mvwhline(win, 2, 1, ACS_HLINE, 68);
 
-        mvwprintw(win, 4, 4, "Nombre del sistema  : %s", config.nombre);
+        mvwprintw(win, 4, 4, "Nombre del sistema  : %.32s", config.nombre);
         mvwprintw(win, 6, 4, "Cantidad de espacios: %d", config.total_espacios);
         mvwprintw(win, 8, 4, "Tarifa por hora (L.): %.2f", config.tarifa_hora);
 
-        mvwhline(win, 11, 1, ACS_HLINE, 58);
+        mvwhline(win, 11, 1, ACS_HLINE, 68);
         wattron(win, COLOR_PAIR(3));
         mvwprintw(win, 12, 3, "[ENTER] Editar valores   [ESC/Q] Volver al menu");
         wattroff(win, COLOR_PAIR(3));
