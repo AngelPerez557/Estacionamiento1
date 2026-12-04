@@ -26,10 +26,10 @@ void mostrar_menu(void) {
     };
 
     const char *descripciones[] = {
-        "Las dos cuentas fijas del sistema: admin y empleado.",
+        "Ctrl+N agrega un usuario (rol: Administrador u Operador).",
         "Visualizacion de cajones. Ctrl+N nueva entrada, S salida.",
         "Listado de clientes registrados. Ctrl+N agrega uno nuevo.",
-        "Ctrl+N: busca un cliente y asigna 1/3/5 meses o 1 anio.",
+        "Ctrl+N: busca un cliente y asigna 1/3/5 meses o 1 año.",
         "Pago de suscripciones. Ctrl+N busca una y registra el cobro.",
         "Consultas de ingresos, ocupacion y estadisticas.",
         "Ajuste de tarifas, cantidad de espacios y parametros.",

@@ -29,7 +29,7 @@ static const struct { const char *etiqueta; int meses; } DURACIONES[] = {
     {"1 Mes",    1},
     {"3 Meses",  3},
     {"5 Meses",  5},
-    {"1 Anio",  12},
+    {"1 Año",   12},
 };
 #define TOTAL_DURACIONES ((int)(sizeof(DURACIONES) / sizeof(DURACIONES[0])))
 

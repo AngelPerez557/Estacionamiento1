@@ -4,7 +4,8 @@
 // Pantalla de inicio de sesion. Devuelve 1 si el acceso fue concedido.
 int login_usuario(void);
 
-// Listado de los usuarios del sistema (son fijos: admin y empleado).
+// Listado de usuarios del sistema. Ctrl+N agrega uno nuevo (el rol se
+// elige entre Administrador u Operador, no es texto libre).
 void modulo_usuarios(void);
 
 // Nombre del usuario con sesion activa (cadena vacia si no hay sesion).

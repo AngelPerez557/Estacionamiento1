@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <locale.h>
 #include "menu.h"
 #include "usuarios.h"
 #include "auditoria.h"
@@ -37,6 +38,7 @@ int main(void) {
     configurar_terminal_windows();
 #endif
 
+    setlocale(LC_ALL, "");
     initscr();
     cbreak();
     noecho();
