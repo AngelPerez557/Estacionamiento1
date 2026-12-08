@@ -4,8 +4,57 @@
 #include <time.h>
 #include "ui.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+int ui_ajustar_tamano(void) {
+#ifdef _WIN32
+    HANDLE consola = GetStdHandle(STD_OUTPUT_HANDLE);
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    if (!GetConsoleScreenBufferInfo(consola, &info)) return 0;
+
+    // Tamanio VISIBLE de la ventana (no el del buffer, que puede ser mas grande).
+    int filas    = info.srWindow.Bottom - info.srWindow.Top + 1;
+    int columnas = info.srWindow.Right  - info.srWindow.Left + 1;
+
+    // Buffer = ventana: sin barras de desplazamiento ni lineas que se "envuelven"
+    // a la fila siguiente (eso es lo que deformaba todo en diagonal).
+    if (info.dwSize.X != columnas || info.dwSize.Y != filas) {
+        COORD tamanio = {(SHORT)columnas, (SHORT)filas};
+        SetConsoleScreenBufferSize(consola, tamanio);
+    }
+
+    if (filas == LINES && columnas == COLS) return 0;
+    resize_term(filas, columnas);
+    clear();
+    refresh();
+    return 1;
+#else
+    return 0; // En Linux ncurses recibe SIGWINCH y entrega KEY_RESIZE por su cuenta.
+#endif
+}
+
 void ui_dimensiones(int *filas, int *columnas) {
+    ui_ajustar_tamano();
     getmaxyx(stdscr, *filas, *columnas);
+}
+
+int ui_leer_tecla(WINDOW *win) {
+    int tecla;
+    wtimeout(win, 250);              // revisa el tamanio 4 veces por segundo
+    while (1) {
+        tecla = wgetch(win);
+        if (tecla != ERR) break;
+        if (ui_ajustar_tamano()) { tecla = KEY_RESIZE; break; }
+    }
+    wtimeout(win, -1);               // vuelve a lectura bloqueante normal
+
+    if (tecla == KEY_RESIZE) {       // Linux: limpia restos del tamanio anterior
+        clear();
+        refresh();
+    }
+    return tecla;
 }
 
 int ui_pantalla_insuficiente(void) {
@@ -26,6 +75,27 @@ int ui_pantalla_insuficiente(void) {
     getch();
     timeout(-1);
     return 1;
+}
+
+// Mueve una ventana ya dibujada al centro de la pantalla actual y la repinta.
+static void recentrar(WINDOW *win) {
+    int alto, ancho;
+    getmaxyx(win, alto, ancho);
+    int y = (LINES - alto) / 2;
+    int x = (COLS - ancho) / 2;
+    if (y < 0) y = 0;
+    if (x < 0) x = 0;
+    mvwin(win, y, x);
+    touchwin(win);       // marca todo el contenido para volver a pintarlo
+    wrefresh(win);
+}
+
+int ui_esperar_tecla(WINDOW *win) {
+    while (1) {
+        int tecla = ui_leer_tecla(win);
+        if (tecla != KEY_RESIZE) return tecla;
+        recentrar(win);
+    }
 }
 
 WINDOW *ui_ventana_centrada(int alto, int ancho) {
@@ -70,9 +140,14 @@ static int leer_campo_interno(WINDOW *win, int y, int x, char *buffer, int max_l
     wrefresh(win);
 
     while (1) {
-        ch = wgetch(win);
+        ch = ui_leer_tecla(win);
 
-        if (ch == 10 || ch == 13 || ch == KEY_ENTER) {
+        if (ch == KEY_RESIZE) {          // la ventana cambio de tamanio: recentrar
+            recentrar(win);
+            wmove(win, y, x + pos);
+            wrefresh(win);
+            continue;
+        } else if (ch == 10 || ch == 13 || ch == KEY_ENTER) {
             confirmado = 1;
             break;
         } else if (ch == TECLA_ESC) {
@@ -155,7 +230,7 @@ int ui_buscar_en_lista(const char *titulo, char (*lineas)[UI_LINEA_MAX], int tot
         wattroff(pop, COLOR_PAIR(3));
         wrefresh(pop);
 
-        int tecla = wgetch(pop);
+        int tecla = ui_esperar_tecla(pop);
         delwin(pop);
 
         if (tecla == KEY_UP) {
@@ -204,7 +279,7 @@ int ui_elegir_opcion(const char *titulo, const char *opciones[], int total) {
         wattroff(pop, COLOR_PAIR(3));
         wrefresh(pop);
 
-        int tecla = wgetch(pop);
+        int tecla = ui_esperar_tecla(pop);
         delwin(pop);
 
         if (tecla == KEY_UP)                                   sel = (sel == 0) ? total - 1 : sel - 1;
@@ -231,7 +306,7 @@ void ui_mensaje(const char *titulo, const char *texto) {
     wattroff(pop, COLOR_PAIR(3) | A_BOLD);
     mvwprintw(pop, 6, 3, "Presiona cualquier tecla para continuar...");
     wrefresh(pop);
-    wgetch(pop);
+    ui_esperar_tecla(pop);
     delwin(pop);
 }
 

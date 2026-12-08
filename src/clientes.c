@@ -148,7 +148,7 @@ static int error_reintentar(WINDOW *win, const char *error) {
     wattroff(win, COLOR_PAIR(3) | A_BOLD);
     mvwprintw(win, 16, 3, "%-62s", "Presiona una tecla para corregir (ESC para salir)...");
     wrefresh(win);
-    return wgetch(win) != TECLA_ESC;
+    return ui_esperar_tecla(win) != TECLA_ESC;
 }
 
 static void formulario_nuevo_cliente(WINDOW *win) {
@@ -215,7 +215,7 @@ static void formulario_nuevo_cliente(WINDOW *win) {
         wattroff(win, COLOR_PAIR(3));
         wrefresh(win);
 
-        int seguir = wgetch(win);
+        int seguir = ui_esperar_tecla(win);
         if (seguir != 'n' && seguir != 'N' && seguir != CTRLN) {
             return;
         }
@@ -330,7 +330,7 @@ void modulo_clientes(void) {
         wattroff(win, COLOR_PAIR(3));
         wrefresh(win);
 
-        tecla = wgetch(win);
+        tecla = ui_leer_tecla(win);
 
         if (tecla == CTRLN) {
             formulario_nuevo_cliente(win);

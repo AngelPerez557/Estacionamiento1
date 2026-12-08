@@ -195,7 +195,7 @@ static void pantalla_entrada_registrada(WINDOW *win, const Espacio *e, const cha
     mvwprintw(win, 14, 3, "Presiona cualquier tecla para volver al listado...");
     wattroff(win, COLOR_PAIR(3));
     wrefresh(win);
-    wgetch(win);
+    ui_esperar_tecla(win);
 }
 
 // Avisa si la placa ya esta dentro. Devuelve 1 si esta libre para entrar.
@@ -401,7 +401,7 @@ static void formulario_salida(WINDOW *win, int indice) {
     wattroff(win, COLOR_PAIR(3));
     wrefresh(win);
 
-    int tecla = wgetch(win);
+    int tecla = ui_esperar_tecla(win);
     if (tecla != 10 && tecla != 13 && tecla != KEY_ENTER) {
         return;
     }
@@ -430,7 +430,7 @@ static void formulario_salida(WINDOW *win, int indice) {
     mvwprintw(win, 14, 3, "Salida registrada. Presiona una tecla para continuar...");
     wattroff(win, COLOR_PAIR(3));
     wrefresh(win);
-    wgetch(win);
+    ui_esperar_tecla(win);
 }
 
 void modulo_espacios(void) {
@@ -508,7 +508,7 @@ void modulo_espacios(void) {
         wattroff(win, COLOR_PAIR(3));
         wrefresh(win);
 
-        tecla = wgetch(win);
+        tecla = ui_leer_tecla(win);
 
         if (tecla == CTRLN) {
             formulario_entrada(win);

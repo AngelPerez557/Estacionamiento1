@@ -89,7 +89,7 @@ static int elegir_usuario(char *resultado, int max_len) {
         wattroff(pop, COLOR_PAIR(3));
         wrefresh(pop);
 
-        tecla = wgetch(pop);
+        tecla = ui_esperar_tecla(pop);
         delwin(pop);
 
         if (tecla == KEY_UP) {
@@ -164,7 +164,7 @@ void modulo_horario(void) {
         wattroff(win, COLOR_PAIR(3));
         wrefresh(win);
 
-        tecla = wgetch(win);
+        tecla = ui_leer_tecla(win);
 
         if ((tecla == 'e' || tecla == 'E')) {
             char nuevo[21];

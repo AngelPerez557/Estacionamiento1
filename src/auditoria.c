@@ -89,7 +89,7 @@ void modulo_auditoria(void) {
         wattroff(win, COLOR_PAIR(3));
         wrefresh(win);
 
-        tecla = wgetch(win);
+        tecla = ui_leer_tecla(win);
         if (tecla == KEY_DOWN) {
             if (inicio + visibles < total) inicio++;
         } else if (tecla == KEY_UP) {

@@ -219,7 +219,7 @@ static void formulario_nuevo_pago(WINDOW *win) {
     mvwprintw(win, 12, 3, "Presiona cualquier tecla para volver al listado...");
     wattroff(win, COLOR_PAIR(3));
     wrefresh(win);
-    wgetch(win);
+    ui_esperar_tecla(win);
 }
 
 void modulo_pagos(void) {
@@ -270,7 +270,7 @@ void modulo_pagos(void) {
         wattroff(win, COLOR_PAIR(3));
         wrefresh(win);
 
-        tecla = wgetch(win);
+        tecla = ui_leer_tecla(win);
 
         if (tecla == CTRLN) {
             formulario_nuevo_pago(win);

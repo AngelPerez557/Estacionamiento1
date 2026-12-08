@@ -145,7 +145,7 @@ void modulo_configuracion(void) {
         wattroff(win, COLOR_PAIR(3));
         wrefresh(win);
 
-        int tecla = wgetch(win);
+        int tecla = ui_leer_tecla(win);
 
         if (tecla == 10 || tecla == 13 || tecla == KEY_ENTER) {
             mvwprintw(win, 15, 3, "%-64s", "");

@@ -79,7 +79,7 @@ void modulo_reportes(void) {
         wattroff(win, COLOR_PAIR(3));
         wrefresh(win);
 
-        int tecla = wgetch(win);
+        int tecla = ui_leer_tecla(win);
         delwin(win);
 
         if (tecla == TECLA_ESC || tecla == 'q' || tecla == 'Q') {

@@ -18,7 +18,21 @@
 #define UI_LINEA_MAX     80
 
 // Tamanio actual de la terminal (el que tenga la ventana del sistema).
+// Antes de medir, sincroniza ncurses con el tamanio real de la consola.
 void ui_dimensiones(int *filas, int *columnas);
+
+// Compara el tamanio real de la consola con el que conoce ncurses y, si cambio,
+// lo ajusta (resize_term) y limpia la pantalla. Devuelve 1 si hubo cambio.
+// Necesario en Windows: la consola no avisa a ncurses al maximizar/redimensionar.
+int ui_ajustar_tamano(void);
+
+// Espera una tecla en las pantallas principales. Si mientras espera cambia el
+// tamanio de la ventana, devuelve KEY_RESIZE para que el modulo se redibuje.
+int ui_leer_tecla(WINDOW *win);
+
+// Para formularios y avisos: espera una tecla y, si cambia el tamanio de la
+// ventana mientras tanto, vuelve a centrar "win" y sigue esperando.
+int ui_esperar_tecla(WINDOW *win);
 
 // Si la terminal es mas chica que el minimo soportado, muestra un aviso
 // y devuelve 1 (el modulo que llama debe esperar/reintentar). Devuelve 0

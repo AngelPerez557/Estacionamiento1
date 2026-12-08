@@ -203,7 +203,7 @@ int login_usuario(void) {
     wattroff(win, COLOR_PAIR(3));
     wrefresh(win);
 
-    wgetch(win);
+    ui_esperar_tecla(win);
     delwin(win);
 
     return acceso;
@@ -241,7 +241,7 @@ static int elegir_rol(char *resultado, int max_len) {
         wattroff(pop, COLOR_PAIR(3));
         wrefresh(pop);
 
-        tecla = wgetch(pop);
+        tecla = ui_esperar_tecla(pop);
         delwin(pop);
 
         if (tecla == KEY_UP) {
@@ -313,7 +313,7 @@ static void formulario_nuevo_usuario(WINDOW *win) {
             wattroff(win, COLOR_PAIR(3) | A_BOLD);
             mvwprintw(win, 12, 3, "Presiona una tecla para intentar de nuevo...");
             wrefresh(win);
-            wgetch(win);
+            ui_esperar_tecla(win);
             continue;
         }
 
@@ -347,7 +347,7 @@ static void formulario_nuevo_usuario(WINDOW *win) {
         mvwprintw(win, 12, 3, "Presiona cualquier tecla para volver al listado...");
         wattroff(win, COLOR_PAIR(3));
         wrefresh(win);
-        wgetch(win);
+        ui_esperar_tecla(win);
         break;
     }
 }
@@ -501,7 +501,7 @@ void modulo_usuarios(void) {
         wattroff(win, COLOR_PAIR(3));
         wrefresh(win);
 
-        tecla = wgetch(win);
+        tecla = ui_leer_tecla(win);
 
         if (tecla == CTRLN) {
             formulario_nuevo_usuario(win);

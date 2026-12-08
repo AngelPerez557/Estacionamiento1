@@ -59,8 +59,10 @@ void mostrar_menu(void) {
         int filas, columnas;
         ui_dimensiones(&filas, &columnas);
 
-        int alto_medio = filas - 6;
-        if (alto_medio < 16) alto_medio = 16;
+        // Las ventanas se superponen 1 fila/columna para compartir el borde
+        // (antes quedaban dos bordes pegados: "||").
+        int alto_medio = filas - 4;          // de la fila 2 a la fila filas-3
+        if (alto_medio < 18) alto_medio = 18;
 
         int ancho_menu = columnas * 32 / 100;
         if (ancho_menu < 26) ancho_menu = 26;
@@ -69,9 +71,9 @@ void mostrar_menu(void) {
         if (ancho_panel < 30) ancho_panel = 30;
 
         WINDOW *win_header = newwin(3, columnas, 0, 0);
-        WINDOW *win_menu   = newwin(alto_medio, ancho_menu, 3, 0);
-        WINDOW *win_panel  = newwin(alto_medio, ancho_panel, 3, ancho_menu);
-        WINDOW *win_footer = newwin(3, columnas, 3 + alto_medio, 0);
+        WINDOW *win_menu   = newwin(alto_medio, ancho_menu, 2, 0);
+        WINDOW *win_panel  = newwin(alto_medio, ancho_panel + 1, 2, ancho_menu - 1);
+        WINDOW *win_footer = newwin(3, columnas, 2 + alto_medio - 1, 0);
 
         // 1. Cabecera
         box(win_header, 0, 0);
@@ -103,7 +105,7 @@ void mostrar_menu(void) {
         wattron(win_panel, COLOR_PAIR(1) | A_BOLD);
         mvwprintw(win_panel, 1, 3, "DETALLE DE LA OPCION");
         wattroff(win_panel, COLOR_PAIR(1) | A_BOLD);
-        mvwhline(win_panel, 2, 1, ACS_HLINE, ancho_panel - 2);
+        mvwhline(win_panel, 2, 1, ACS_HLINE, ancho_panel - 1);
 
         wattron(win_panel, A_BOLD);
         mvwprintw(win_panel, 5, 3, "%s", opciones[seleccionado]);
@@ -125,13 +127,23 @@ void mostrar_menu(void) {
         mvwprintw(win_footer, 1, 2, "[Flechas] Mover   [ENTER] Seleccionar   [1-9] Acceso directo   [0/Q] Salir");
         wattroff(win_footer, COLOR_PAIR(3));
 
+        // Uniones del marco: donde dos ventanas comparten borde se dibuja la "T"
+        // correspondiente para que el marco se vea continuo.
+        mvwaddch(win_menu, 0, 0, ACS_LTEE);
+        mvwaddch(win_menu, 0, ancho_menu - 1, ACS_TTEE);
+        mvwaddch(win_panel, 0, 0, ACS_TTEE);
+        mvwaddch(win_panel, 0, ancho_panel, ACS_RTEE);
+        mvwaddch(win_footer, 0, 0, ACS_LTEE);
+        mvwaddch(win_footer, 0, ancho_menu - 1, ACS_BTEE);
+        mvwaddch(win_footer, 0, columnas - 1, ACS_RTEE);
+
         refresh();
         wrefresh(win_header);
         wrefresh(win_menu);
         wrefresh(win_panel);
         wrefresh(win_footer);
 
-        tecla = getch();
+        tecla = ui_leer_tecla(stdscr);
 
         delwin(win_header);
         delwin(win_menu);

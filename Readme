@@ -40,3 +40,7 @@ Requiere gcc y ncurses. Terminal minima: 80x24.
 ### Archivos de datos (texto plano, separados por ';')
 usuarios.dat, clientes.dat, suscripciones.dat, pagos.dat,
 espacios.dat, horario.dat, configuracion.dat, auditoria.log
+
+
+##CREAR WINDOWSSS
+gcc -Wall -Wextra -Iinclude -I/mingw64/include/ncurses src/*.c -o parqueo.exe -DNCURSES_STATIC -static -lncursesw

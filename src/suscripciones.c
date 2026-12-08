@@ -204,7 +204,7 @@ static void formulario_nueva_suscripcion(WINDOW *win) {
     wattroff(win, COLOR_PAIR(3));
     wrefresh(win);
 
-    int tecla = wgetch(win);
+    int tecla = ui_esperar_tecla(win);
     if (tecla != 10 && tecla != 13 && tecla != KEY_ENTER) return;
 
     if (total >= MAX_SUSCRIPCIONES) {
@@ -231,7 +231,7 @@ static void formulario_nueva_suscripcion(WINDOW *win) {
     mvwprintw(win, 13, 3, "Suscripcion registrada y cobrada. Presiona una tecla...");
     wattroff(win, COLOR_PAIR(3));
     wrefresh(win);
-    wgetch(win);
+    ui_esperar_tecla(win);
 }
 
 void modulo_suscripciones(void) {
@@ -288,7 +288,7 @@ void modulo_suscripciones(void) {
         wattroff(win, COLOR_PAIR(3));
         wrefresh(win);
 
-        tecla = wgetch(win);
+        tecla = ui_leer_tecla(win);
 
         if (tecla == CTRLN) {
             formulario_nueva_suscripcion(win);
