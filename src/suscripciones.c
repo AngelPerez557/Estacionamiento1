@@ -1,10 +1,11 @@
 #include <ncurses.h>
 #include <stdio.h>
 #include <string.h>
-#include <ctype.h>
 #include <time.h>
 #include "suscripciones.h"
 #include "clientes.h"
+#include "configuracion.h"
+#include "pagos.h"
 #include "usuarios.h"
 #include "auditoria.h"
 #include "ui.h"
@@ -13,25 +14,12 @@
 #define MAX_SUSCRIPCIONES      200
 #define MAX_CLIENTES_UI        200
 
-typedef struct {
-    char identidad[20];
-    char nombre[36];
-    char tipo[12];
-    char fecha_inicio[12];
-    char fecha_fin[12];
-} Suscripcion;
+// El registro interno y el resumen publico tienen los mismos campos.
+typedef SuscripcionResumen Suscripcion;
 
 static Suscripcion suscripciones[MAX_SUSCRIPCIONES];
 static int total = 0;
 static int datos_cargados = 0;
-
-static const struct { const char *etiqueta; int meses; } DURACIONES[] = {
-    {"1 Mes",    1},
-    {"3 Meses",  3},
-    {"5 Meses",  5},
-    {"1 Año",   12},
-};
-#define TOTAL_DURACIONES ((int)(sizeof(DURACIONES) / sizeof(DURACIONES[0])))
 
 static void guardar_en_archivo(const Suscripcion *s) {
     FILE *f = fopen(ARCHIVO_SUSCRIPCIONES, "a");
@@ -78,251 +66,169 @@ int suscripciones_total(void) {
 int suscripciones_listar(SuscripcionResumen *destino, int max) {
     cargar_suscripciones();
     int n = (total < max) ? total : max;
-    for (int i = 0; i < n; i++) {
-        strncpy(destino[i].identidad, suscripciones[i].identidad, sizeof(destino[i].identidad) - 1);
-        destino[i].identidad[sizeof(destino[i].identidad) - 1] = '\0';
-        strncpy(destino[i].nombre, suscripciones[i].nombre, sizeof(destino[i].nombre) - 1);
-        destino[i].nombre[sizeof(destino[i].nombre) - 1] = '\0';
-        strncpy(destino[i].tipo, suscripciones[i].tipo, sizeof(destino[i].tipo) - 1);
-        destino[i].tipo[sizeof(destino[i].tipo) - 1] = '\0';
-        strncpy(destino[i].fecha_inicio, suscripciones[i].fecha_inicio, sizeof(destino[i].fecha_inicio) - 1);
-        destino[i].fecha_inicio[sizeof(destino[i].fecha_inicio) - 1] = '\0';
-        strncpy(destino[i].fecha_fin, suscripciones[i].fecha_fin, sizeof(destino[i].fecha_fin) - 1);
-        destino[i].fecha_fin[sizeof(destino[i].fecha_fin) - 1] = '\0';
+    memcpy(destino, suscripciones, (size_t)n * sizeof(Suscripcion));
+    return n;
+}
+
+int suscripciones_fecha_vigente(const char *fecha_fin) {
+    char hoy[11];
+    ui_fecha_hoy(hoy);
+    // AAAA-MM-DD se compara correctamente como texto.
+    return strcmp(fecha_fin, hoy) >= 0;
+}
+
+// 1 = vigente hoy, 2 = programada (renovacion que aun no inicia), 0 = vencida.
+static int estado(const Suscripcion *s) {
+    char hoy[11];
+    ui_fecha_hoy(hoy);
+    if (strcmp(s->fecha_fin, hoy) < 0)    return 0;
+    if (strcmp(s->fecha_inicio, hoy) > 0) return 2;
+    return 1;
+}
+
+int suscripciones_activas(void) {
+    cargar_suscripciones();
+    int n = 0;
+    for (int i = 0; i < total; i++) {
+        if (estado(&suscripciones[i]) == 1) n++;
     }
     return n;
 }
 
-static void calcular_fechas(int meses, char *inicio, char *fin) {
-    time_t ahora = time(NULL);
-    struct tm t_inicio = *localtime(&ahora);
-    strftime(inicio, 12, "%Y-%m-%d", &t_inicio);
-
-    struct tm t_fin = t_inicio;
-    t_fin.tm_mon += meses;
-    mktime(&t_fin); // normaliza el desbordamiento de mes/anio
-    strftime(fin, 12, "%Y-%m-%d", &t_fin);
+int suscripciones_buscar_vigente(const char *identidad, SuscripcionResumen *destino) {
+    cargar_suscripciones();
+    int mejor = -1;
+    for (int i = 0; i < total; i++) {
+        if (strcmp(suscripciones[i].identidad, identidad) != 0) continue;
+        if (!suscripciones_fecha_vigente(suscripciones[i].fecha_fin)) continue;
+        if (mejor < 0 || strcmp(suscripciones[i].fecha_fin, suscripciones[mejor].fecha_fin) > 0) mejor = i;
+    }
+    if (mejor < 0) return 0;
+    if (destino) *destino = suscripciones[mejor];
+    return 1;
 }
 
-static int texto_contiene(const char *texto, const char *buscado) {
-    if (buscado[0] == '\0') return 1;
-
-    char t[64], b[64];
-    int i;
-    for (i = 0; texto[i] && i < 63; i++) t[i] = (char)tolower((unsigned char)texto[i]);
-    t[i] = '\0';
-    for (i = 0; buscado[i] && i < 63; i++) b[i] = (char)tolower((unsigned char)buscado[i]);
-    b[i] = '\0';
-
-    return strstr(t, b) != NULL;
+// Suma "meses" a una fecha AAAA-MM-DD. mktime normaliza el desborde de mes/anio.
+static void sumar_meses(const char *desde, int meses, char *destino) {
+    struct tm t = {0};
+    sscanf(desde, "%d-%d-%d", &t.tm_year, &t.tm_mon, &t.tm_mday);
+    t.tm_year -= 1900;
+    t.tm_mon  += meses - 1;   // tm_mon va de 0 a 11
+    t.tm_hour  = 12;          // mediodia: evita saltos por horario de verano
+    t.tm_isdst = -1;
+    mktime(&t);
+    strftime(destino, 12, "%Y-%m-%d", &t);
 }
 
 // Buscador de clientes ya registrados (el cliente debe existir previamente).
 // Devuelve 1 si se eligio uno (copiado en identidad_out/nombre_out), 0 si se cancelo.
 static int elegir_cliente(char *identidad_out, char *nombre_out) {
     static ClienteResumen clientes_ui[MAX_CLIENTES_UI];
+    static char lineas[MAX_CLIENTES_UI][UI_LINEA_MAX];
     int total_clientes_ui = clientes_listar(clientes_ui, MAX_CLIENTES_UI);
 
     if (total_clientes_ui == 0) {
-        WINDOW *aviso = ui_ventana_centrada(7, 56);
-        werase(aviso);
-        box(aviso, 0, 0);
-        wattron(aviso, COLOR_PAIR(3) | A_BOLD);
-        mvwprintw(aviso, 2, 3, "Primero debes registrar al cliente (modulo Clientes).");
-        wattroff(aviso, COLOR_PAIR(3) | A_BOLD);
-        mvwprintw(aviso, 4, 3, "Presiona cualquier tecla para volver...");
-        wrefresh(aviso);
-        wgetch(aviso);
-        delwin(aviso);
+        ui_mensaje("SIN CLIENTES", "Primero debes registrar al cliente (modulo Clientes).");
         return 0;
     }
 
-    char filtro[32] = "";
-    int indices[MAX_CLIENTES_UI];
-    int total_filtrado = 0;
-    int sel = 0;
-    int tecla;
-    int confirmado = 0;
-
-    while (1) {
-        total_filtrado = 0;
-        for (int i = 0; i < total_clientes_ui; i++) {
-            if (texto_contiene(clientes_ui[i].nombre, filtro) || texto_contiene(clientes_ui[i].identidad, filtro)) {
-                indices[total_filtrado++] = i;
-            }
-        }
-        if (sel >= total_filtrado) sel = (total_filtrado > 0) ? total_filtrado - 1 : 0;
-
-        int visibles = 10;
-        WINDOW *pop = ui_ventana_centrada(visibles + 7, 60);
-
-        werase(pop);
-        box(pop, 0, 0);
-        wattron(pop, COLOR_PAIR(1) | A_BOLD);
-        mvwprintw(pop, 1, 2, "BUSCAR CLIENTE");
-        wattroff(pop, COLOR_PAIR(1) | A_BOLD);
-        mvwhline(pop, 2, 1, ACS_HLINE, 58);
-
-        mvwprintw(pop, 3, 2, "Buscar: %s_", filtro);
-
-        for (int i = 0; i < total_filtrado && i < visibles; i++) {
-            ClienteResumen *c = &clientes_ui[indices[i]];
-            char linea[70];
-            snprintf(linea, sizeof(linea), "%-20.20s %-12s %s", c->nombre, c->identidad, c->placa);
-            if (i == sel) {
-                wattron(pop, COLOR_PAIR(2) | A_BOLD);
-                mvwprintw(pop, 5 + i, 2, "%-56s", linea);
-                wattroff(pop, COLOR_PAIR(2) | A_BOLD);
-            } else {
-                mvwprintw(pop, 5 + i, 2, "%s", linea);
-            }
-        }
-        if (total_filtrado == 0) {
-            mvwprintw(pop, 5, 2, "Sin coincidencias.");
-        }
-
-        wattron(pop, COLOR_PAIR(3));
-        mvwprintw(pop, visibles + 5, 2, "[Flechas] Mover [ENTER] Elegir [ESC] Cancelar");
-        wattroff(pop, COLOR_PAIR(3));
-        wrefresh(pop);
-
-        tecla = wgetch(pop);
-        delwin(pop);
-
-        if (tecla == KEY_UP) {
-            if (sel > 0) sel--;
-        } else if (tecla == KEY_DOWN) {
-            if (sel < total_filtrado - 1) sel++;
-        } else if (tecla == KEY_BACKSPACE || tecla == 127 || tecla == 8) {
-            size_t len = strlen(filtro);
-            if (len > 0) filtro[len - 1] = '\0';
-            sel = 0;
-        } else if (tecla == 10 || tecla == 13 || tecla == KEY_ENTER) {
-            if (total_filtrado > 0) confirmado = 1;
-            break;
-        } else if (tecla == TECLA_ESC) {
-            confirmado = 0;
-            break;
-        } else if (isprint(tecla) && strlen(filtro) < sizeof(filtro) - 1) {
-            size_t len = strlen(filtro);
-            filtro[len] = (char)tecla;
-            filtro[len + 1] = '\0';
-            sel = 0;
-        }
+    for (int i = 0; i < total_clientes_ui; i++) {
+        snprintf(lineas[i], UI_LINEA_MAX, "%-26.26s %-15s %s",
+                 clientes_ui[i].nombre, clientes_ui[i].identidad, clientes_ui[i].placa);
     }
 
-    if (confirmado) {
-        ClienteResumen *c = &clientes_ui[indices[sel]];
-        strncpy(identidad_out, c->identidad, 19);
-        identidad_out[19] = '\0';
-        strncpy(nombre_out, c->nombre, 35);
-        nombre_out[35] = '\0';
-    }
+    int elegido = ui_buscar_en_lista("BUSCAR CLIENTE", lineas, total_clientes_ui);
+    if (elegido < 0) return 0;
 
-    return confirmado;
+    snprintf(identidad_out, 20, "%s", clientes_ui[elegido].identidad);
+    snprintf(nombre_out, 36, "%s", clientes_ui[elegido].nombre);
+    return 1;
 }
 
-// Selector de duracion: 1 Mes, 3 Meses, 5 Meses, 1 Anio.
-static int elegir_duracion(int *meses_out, char *etiqueta_out) {
-    int sel = 0;
-    int tecla;
-    int confirmado = 0;
-
-    while (1) {
-        WINDOW *pop = ui_ventana_centrada(TOTAL_DURACIONES + 5, 34);
-
-        werase(pop);
-        box(pop, 0, 0);
-        wattron(pop, COLOR_PAIR(1) | A_BOLD);
-        mvwprintw(pop, 1, 2, "DURACION DE LA SUSCRIPCION");
-        wattroff(pop, COLOR_PAIR(1) | A_BOLD);
-        mvwhline(pop, 2, 1, ACS_HLINE, 32);
-
-        for (int i = 0; i < TOTAL_DURACIONES; i++) {
-            if (i == sel) {
-                wattron(pop, COLOR_PAIR(2) | A_BOLD);
-                mvwprintw(pop, 3 + i, 2, " %-28s ", DURACIONES[i].etiqueta);
-                wattroff(pop, COLOR_PAIR(2) | A_BOLD);
-            } else {
-                mvwprintw(pop, 3 + i, 2, " %-28s ", DURACIONES[i].etiqueta);
-            }
-        }
-
-        wattron(pop, COLOR_PAIR(3));
-        mvwprintw(pop, TOTAL_DURACIONES + 3, 2, "[ENTER] Elegir   [ESC] Cancelar");
-        wattroff(pop, COLOR_PAIR(3));
-        wrefresh(pop);
-
-        tecla = wgetch(pop);
-        delwin(pop);
-
-        if (tecla == KEY_UP) {
-            sel = (sel == 0) ? TOTAL_DURACIONES - 1 : sel - 1;
-        } else if (tecla == KEY_DOWN) {
-            sel = (sel == TOTAL_DURACIONES - 1) ? 0 : sel + 1;
-        } else if (tecla == 10 || tecla == 13 || tecla == KEY_ENTER) {
-            confirmado = 1;
-            break;
-        } else if (tecla == TECLA_ESC) {
-            confirmado = 0;
-            break;
-        }
+// Selector de plan con su precio actual (definido en Configuracion).
+// Devuelve el indice del plan o -1 si se cancelo.
+static int elegir_plan(void) {
+    char textos[TOTAL_PLANES][48];
+    const char *opciones[TOTAL_PLANES];
+    for (int i = 0; i < TOTAL_PLANES; i++) {
+        snprintf(textos[i], sizeof(textos[i]), "%-10s  L. %10.2f",
+                 configuracion_plan_etiqueta(i), configuracion_plan_precio(i));
+        opciones[i] = textos[i];
     }
-
-    if (confirmado) {
-        *meses_out = DURACIONES[sel].meses;
-        strcpy(etiqueta_out, DURACIONES[sel].etiqueta);
-    }
-    return confirmado;
+    return ui_elegir_opcion("PLAN DE SUSCRIPCION", opciones, TOTAL_PLANES);
 }
 
 static void formulario_nueva_suscripcion(WINDOW *win) {
     char identidad[20];
     char nombre[36];
+    if (!elegir_cliente(identidad, nombre)) return;
 
-    if (!elegir_cliente(identidad, nombre)) {
-        return;
+    // Renovacion encadenada: si ya tiene una vigente, la nueva arranca cuando esa vence.
+    SuscripcionResumen actual;
+    int renovacion = suscripciones_buscar_vigente(identidad, &actual);
+
+    int plan = elegir_plan();
+    if (plan < 0) return;
+
+    Suscripcion nueva;
+    snprintf(nueva.identidad, sizeof(nueva.identidad), "%s", identidad);
+    snprintf(nueva.nombre, sizeof(nueva.nombre), "%s", nombre);
+    snprintf(nueva.tipo, sizeof(nueva.tipo), "%s", configuracion_plan_etiqueta(plan));
+    if (renovacion) {
+        snprintf(nueva.fecha_inicio, sizeof(nueva.fecha_inicio), "%s", actual.fecha_fin);
+    } else {
+        ui_fecha_hoy(nueva.fecha_inicio);
     }
+    sumar_meses(nueva.fecha_inicio, configuracion_plan_meses(plan), nueva.fecha_fin);
+    double precio = configuracion_plan_precio(plan);
 
-    int meses;
-    char tipo[12];
-    if (!elegir_duracion(&meses, tipo)) {
-        return;
-    }
-
-    if (total >= MAX_SUSCRIPCIONES) {
-        werase(win);
-        box(win, 0, 0);
-        mvwprintw(win, 2, 4, "Limite de suscripciones alcanzado.");
-        wrefresh(win);
-        wgetch(win);
-        return;
-    }
-
-    Suscripcion *s = &suscripciones[total];
-    strcpy(s->identidad, identidad);
-    strcpy(s->nombre, nombre);
-    strcpy(s->tipo, tipo);
-    calcular_fechas(meses, s->fecha_inicio, s->fecha_fin);
-    total++;
-    guardar_en_archivo(s);
-
-    char detalle[100];
-    snprintf(detalle, sizeof(detalle), "Suscripcion creada: %s - %s (hasta %s)", nombre, tipo, s->fecha_fin);
-    auditoria_registrar(usuario_actual(), detalle);
-
+    // Confirmacion: la suscripcion se registra junto con su cobro.
     werase(win);
     box(win, 0, 0);
     wattron(win, COLOR_PAIR(1) | A_BOLD);
-    mvwprintw(win, 1, 3, "SUSCRIPCION REGISTRADA");
+    mvwprintw(win, 1, 3, renovacion ? "RENOVACION DE SUSCRIPCION" : "NUEVA SUSCRIPCION");
     wattroff(win, COLOR_PAIR(1) | A_BOLD);
     mvwhline(win, 2, 1, ACS_HLINE, 66);
-    mvwprintw(win, 4, 5, "Cliente : %s", nombre);
-    mvwprintw(win, 6, 5, "Tipo    : %s", tipo);
-    mvwprintw(win, 8, 5, "Vigencia: %s a %s", s->fecha_inicio, s->fecha_fin);
+    mvwprintw(win, 4, 5,  "Cliente  : %.40s", nombre);
+    mvwprintw(win, 5, 5,  "Plan     : %s", nueva.tipo);
+    mvwprintw(win, 6, 5,  "Vigencia : %s a %s", nueva.fecha_inicio, nueva.fecha_fin);
+    if (renovacion) {
+        mvwprintw(win, 7, 5, "(Inicia al vencer la actual: %s, %s)", actual.tipo, actual.fecha_fin);
+    }
+    wattron(win, COLOR_PAIR(1) | A_BOLD);
+    mvwprintw(win, 9, 5,  "A COBRAR : L. %.2f", precio);
+    wattroff(win, COLOR_PAIR(1) | A_BOLD);
     mvwhline(win, 12, 1, ACS_HLINE, 66);
     wattron(win, COLOR_PAIR(3));
-    mvwprintw(win, 13, 3, "Presiona cualquier tecla para volver al listado...");
+    mvwprintw(win, 13, 3, "[ENTER] Cobrar y registrar   [Otra tecla] Cancelar");
+    wattroff(win, COLOR_PAIR(3));
+    wrefresh(win);
+
+    int tecla = wgetch(win);
+    if (tecla != 10 && tecla != 13 && tecla != KEY_ENTER) return;
+
+    if (total >= MAX_SUSCRIPCIONES) {
+        ui_mensaje("LIMITE ALCANZADO", "Limite de suscripciones alcanzado.");
+        return;
+    }
+    // Primero el cobro: si no se puede registrar, la suscripcion no se crea.
+    if (!pagos_registrar(identidad, nombre, nueva.tipo, precio)) {
+        ui_mensaje("LIMITE ALCANZADO", "No se pudo registrar el cobro: limite de pagos.");
+        return;
+    }
+
+    suscripciones[total++] = nueva;
+    guardar_en_archivo(&nueva);
+
+    char detalle[140];
+    snprintf(detalle, sizeof(detalle), "Suscripcion %s: %.30s - %s (%s a %s) - cobro L.%.2f",
+             renovacion ? "renovada" : "creada", nombre, nueva.tipo,
+             nueva.fecha_inicio, nueva.fecha_fin, precio);
+    auditoria_registrar(usuario_actual(), detalle);
+
+    mvwprintw(win, 13, 3, "%-62s", "");
+    wattron(win, COLOR_PAIR(3));
+    mvwprintw(win, 13, 3, "Suscripcion registrada y cobrada. Presiona una tecla...");
     wattroff(win, COLOR_PAIR(3));
     wrefresh(win);
     wgetch(win);
@@ -354,7 +260,7 @@ void modulo_suscripciones(void) {
         mvwhline(win, 2, 1, ACS_HLINE, ancho - 2);
 
         wattron(win, A_BOLD);
-        mvwprintw(win, 3, 2, "%-22s %-11s %-12s %s", "NOMBRE", "TIPO", "INICIO", "VENCE");
+        mvwprintw(win, 3, 2, "%-22s %-11s %-12s %-12s %s", "NOMBRE", "TIPO", "INICIO", "VENCE", "ESTADO");
         wattroff(win, A_BOLD);
         mvwhline(win, 4, 1, ACS_HLINE, ancho - 2);
 
@@ -363,16 +269,22 @@ void modulo_suscripciones(void) {
         } else {
             int mostrados = 0;
             for (int i = inicio; i < total && mostrados < visibles; i++, mostrados++) {
-                mvwprintw(win, 5 + mostrados, 2, "%-22.22s %-11s %-12s %s",
+                static const char *ETIQUETAS[] = {"VENCIDA", "VIGENTE", "PROGRAMADA"};
+                int e = estado(&suscripciones[i]);
+                attr_t color = (e == 0) ? (COLOR_PAIR(3) | A_BOLD) : (COLOR_PAIR(1) | A_BOLD);
+                mvwprintw(win, 5 + mostrados, 2, "%-22.22s %-11s %-12s %-12s ",
                           suscripciones[i].nombre, suscripciones[i].tipo,
                           suscripciones[i].fecha_inicio, suscripciones[i].fecha_fin);
+                wattron(win, color);
+                wprintw(win, "%s", ETIQUETAS[e]);
+                wattroff(win, color);
             }
         }
 
         mvwhline(win, alto - 4, 1, ACS_HLINE, ancho - 2);
         wattron(win, COLOR_PAIR(3));
-        mvwprintw(win, alto - 3, 3, "[Ctrl+N] Nueva suscripcion (busca al cliente)   [Flechas] Desplazar");
-        mvwprintw(win, alto - 2, 3, "Total registradas: %d   [ESC/Q] Volver", total);
+        mvwprintw(win, alto - 3, 3, "[Ctrl+N] Nueva / renovar (cobra el plan)   [Flechas] Desplazar");
+        mvwprintw(win, alto - 2, 3, "Total: %d   Vigentes: %d   [ESC/Q] Volver", total, suscripciones_activas());
         wattroff(win, COLOR_PAIR(3));
         wrefresh(win);
 

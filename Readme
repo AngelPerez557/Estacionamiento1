@@ -1,3 +1,42 @@
-## PROYECTO DE ESTACIONAMIENTO
+## PROYECTO DE ESTACIONAMIENTO - GRUPO 5
 Angel Perez
 Derick Munoz
+
+### Compilar y ejecutar
+    make            # genera ./parqueo (Linux) o parqueo.exe (MSYS2)
+    ./parqueo
+    make clean      # borra el ejecutable
+
+Requiere gcc y ncurses. Terminal minima: 80x24.
+
+### Credenciales iniciales (se crean en la primera ejecucion)
+    admin    / admin123     -> Administrador
+    empleado / empleado123  -> Operador
+
+### Roles
+- Administrador: todos los modulos.
+- Operador: Espacios, Clientes, Suscripciones, Pagos y Reportes.
+  (Usuarios, Configuracion, Horario y Auditoria aparecen marcados con [A]).
+
+### Flujo de trabajo
+1. Configuracion: espacios, tarifa casual por hora y precio de cada plan.
+2. Clientes: identidad unica y placa primaria unica. E edita, D desactiva.
+3. Suscripciones: se elige cliente y plan (1, 3, 5 o 12 meses); el cobro se
+   registra en el mismo paso. Si ya tiene una vigente, la nueva queda
+   PROGRAMADA y empieza cuando vence la actual.
+4. Espacios (Ctrl+N):
+   - Suscriptor: placa primaria precargada (editable si trae otro vehiculo).
+   - Casual: paga horas x tarifa al salir (fraccion = hora completa). Si la
+     placa es de un suscriptor vigente, el sistema ofrece registrarlo como tal.
+5. Pagos: historial de cobros + cobro manual a suscripciones vigentes.
+6. Reportes: ingresos de hoy, semana (lunes a hoy), mes e historico.
+7. Usuarios: E cambia contrasena/rol, D desactiva (siempre queda 1 admin).
+
+### Atajos
+    Ctrl+N  nuevo registro      ESC  cancelar / volver
+    Flechas mover               S    registrar salida (Espacios)
+    E       editar              D    desactivar / reactivar
+
+### Archivos de datos (texto plano, separados por ';')
+usuarios.dat, clientes.dat, suscripciones.dat, pagos.dat,
+espacios.dat, horario.dat, configuracion.dat, auditoria.log

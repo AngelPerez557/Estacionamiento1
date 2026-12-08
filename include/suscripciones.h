@@ -13,6 +13,16 @@ typedef struct {
     char fecha_fin[12];
 } SuscripcionResumen;
 
+// 1 si una fecha de vencimiento (AAAA-MM-DD) es hoy o posterior.
+int suscripciones_fecha_vigente(const char *fecha_fin);
+
+// Cantidad de suscripciones vigentes (no vencidas) a la fecha de hoy.
+int suscripciones_activas(void);
+
+// Busca la suscripcion vigente de un cliente (la de vencimiento mas lejano).
+// Devuelve 1 si tiene una (copiada en "destino" si no es NULL), 0 si no.
+int suscripciones_buscar_vigente(const char *identidad, SuscripcionResumen *destino);
+
 // Copia hasta "max" suscripciones registradas en "destino" y devuelve cuantas copio.
 // Usado por el modulo de Pagos para ofrecer un buscador de suscripciones a cobrar.
 int suscripciones_listar(SuscripcionResumen *destino, int max);

@@ -1,6 +1,7 @@
 #include <ncurses.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include "usuarios.h"
 #include "auditoria.h"
 #include "ui.h"
@@ -17,17 +18,31 @@ typedef struct {
     char nombre[21];
     char clave[21];
     char rol[16];
+    int activo;           // 0 = desactivado: no puede iniciar sesion
 } Usuario;
 
 static Usuario usuarios[MAX_USUARIOS];
 static int total_usuarios = 0;
 static int datos_cargados = 0;
 static char sesion_activa[21] = "";
+static char rol_activo[16] = "";
+
+static void escribir_usuario(FILE *f, const Usuario *u) {
+    fprintf(f, "%s;%s;%s;%d\n", u->nombre, u->clave, u->rol, u->activo);
+}
 
 static void guardar_usuario_en_archivo(const Usuario *u) {
     FILE *f = fopen(ARCHIVO_USUARIOS, "a");
     if (!f) return;
-    fprintf(f, "%s;%s;%s\n", u->nombre, u->clave, u->rol);
+    escribir_usuario(f, u);
+    fclose(f);
+}
+
+// Reescribe el archivo completo (necesario al editar o desactivar).
+static void guardar_todos_usuarios(void) {
+    FILE *f = fopen(ARCHIVO_USUARIOS, "w");
+    if (!f) return;
+    for (int i = 0; i < total_usuarios; i++) escribir_usuario(f, &usuarios[i]);
     fclose(f);
 }
 
@@ -43,16 +58,14 @@ static void cargar_usuarios(void) {
             linea[strcspn(linea, "\n")] = '\0';
             if (linea[0] == '\0') continue;
 
+            char *campos[4];
+            int n = ui_dividir_campos(linea, campos, 4);
+
             Usuario *u = &usuarios[total_usuarios];
-            char *p = strtok(linea, ";");
-            if (!p) continue;
-            strncpy(u->nombre, p, sizeof(u->nombre) - 1);
-
-            p = strtok(NULL, ";");
-            strncpy(u->clave, p ? p : "", sizeof(u->clave) - 1);
-
-            p = strtok(NULL, ";");
-            strncpy(u->rol, p ? p : ROLES[1], sizeof(u->rol) - 1);
+            snprintf(u->nombre, sizeof(u->nombre), "%s", campos[0]);
+            snprintf(u->clave,  sizeof(u->clave),  "%s", n > 1 ? campos[1] : "");
+            snprintf(u->rol,    sizeof(u->rol),    "%s", n > 2 ? campos[2] : ROLES[1]);
+            u->activo = (n > 3) ? atoi(campos[3]) : 1;   // formato anterior: activo por defecto
 
             total_usuarios++;
         }
@@ -65,11 +78,13 @@ static void cargar_usuarios(void) {
         strcpy(admin->nombre, "admin");
         strcpy(admin->clave, "admin123");
         strcpy(admin->rol, ROLES[0]);
+        admin->activo = 1;
 
         Usuario *empleado = &usuarios[1];
         strcpy(empleado->nombre, "empleado");
         strcpy(empleado->clave, "empleado123");
         strcpy(empleado->rol, ROLES[1]);
+        empleado->activo = 1;
 
         total_usuarios = 2;
         guardar_usuario_en_archivo(admin);
@@ -84,16 +99,23 @@ int usuarios_total(void) {
 
 int usuarios_listar(char destino[][21], int max) {
     cargar_usuarios();
-    int n = (total_usuarios < max) ? total_usuarios : max;
-    for (int i = 0; i < n; i++) {
-        strncpy(destino[i], usuarios[i].nombre, 20);
-        destino[i][20] = '\0';
+    int n = 0;
+    for (int i = 0; i < total_usuarios && n < max; i++) {
+        if (usuarios[i].activo) snprintf(destino[n++], 21, "%s", usuarios[i].nombre);
     }
     return n;
 }
 
 const char *usuario_actual(void) {
     return sesion_activa;
+}
+
+const char *usuario_rol_actual(void) {
+    return rol_activo;
+}
+
+int usuario_es_admin(void) {
+    return strcmp(rol_activo, ROLES[0]) == 0;
 }
 
 int login_usuario(void) {
@@ -128,26 +150,31 @@ int login_usuario(void) {
         ui_leer_campo(win, 4, 17, usuario, 20, 0);
         ui_leer_campo(win, 6, 17, contrasena, 20, 2);
 
-        int encontrado = 0;
+        int encontrado = -1;
+        int desactivado = 0;
         for (int i = 0; i < total_usuarios; i++) {
             if (strcmp(usuario, usuarios[i].nombre) == 0 && strcmp(contrasena, usuarios[i].clave) == 0) {
-                encontrado = 1;
+                if (usuarios[i].activo) encontrado = i;
+                else desactivado = 1;
                 break;
             }
         }
 
-        if (encontrado) {
+        if (encontrado >= 0) {
             acceso = 1;
             strncpy(sesion_activa, usuario, sizeof(sesion_activa) - 1);
+            strncpy(rol_activo, usuarios[encontrado].rol, sizeof(rol_activo) - 1);
             auditoria_registrar(usuario, "Inicio de sesion exitoso");
             break;
         }
 
         intentos++;
-        auditoria_registrar(usuario, "Intento de acceso fallido");
+        auditoria_registrar(usuario, desactivado ? "Intento de acceso con usuario desactivado"
+                                                 : "Intento de acceso fallido");
 
         wattron(win, COLOR_PAIR(3) | A_BOLD);
-        mvwprintw(win, 8, 4, "Usuario o contrasena incorrectos.");
+        mvwprintw(win, 8, 4, "%-44s", desactivado ? "Usuario desactivado. Consulta al administrador."
+                                                  : "Usuario o contrasena incorrectos.");
         wattroff(win, COLOR_PAIR(3) | A_BOLD);
         wrefresh(win);
     }
@@ -165,6 +192,7 @@ int login_usuario(void) {
 
     if (acceso) {
         mvwprintw(win, 5, 4, "Bienvenido, %s.", usuario);
+        mvwprintw(win, 6, 4, "Rol: %s", rol_activo);
     } else {
         mvwprintw(win, 5, 4, "Se agotaron los intentos permitidos.");
     }
@@ -200,9 +228,9 @@ static int elegir_rol(char *resultado, int max_len) {
 
         for (int i = 0; i < TOTAL_ROLES; i++) {
             if (i == sel) {
-                wattron(pop, COLOR_PAIR(2) | A_BOLD);
+                wattron(pop, UI_SELECCION);
                 mvwprintw(pop, 3 + i, 2, " %-28s ", ROLES[i]);
-                wattroff(pop, COLOR_PAIR(2) | A_BOLD);
+                wattroff(pop, UI_SELECCION);
             } else {
                 mvwprintw(pop, 3 + i, 2, " %-28s ", ROLES[i]);
             }
@@ -253,14 +281,12 @@ static void formulario_nuevo_usuario(WINDOW *win) {
 
         mvwhline(win, 11, 1, ACS_HLINE, 66);
         wattron(win, COLOR_PAIR(3));
-        mvwprintw(win, 12, 3, "[ENTER] Siguiente campo   [Usuario vacio] Cancelar");
+        mvwprintw(win, 12, 3, "[ENTER] Siguiente campo   [ESC] Cancelar");
         wattroff(win, COLOR_PAIR(3));
         wrefresh(win);
 
-        ui_leer_campo(win, 4, 18, nombre, 20, 0);
-
-        if (strlen(nombre) == 0) {
-            break; // El usuario no escribio nada: se cancela el alta.
+        if (!ui_leer_campo(win, 4, 18, nombre, 20, 0) || strlen(nombre) == 0) {
+            break; // ESC o usuario vacio: se cancela el alta.
         }
 
         int duplicado = 0;
@@ -271,7 +297,9 @@ static void formulario_nuevo_usuario(WINDOW *win) {
             }
         }
 
-        ui_leer_campo(win, 6, 18, clave, 20, 2);
+        if (!ui_leer_campo(win, 6, 18, clave, 20, 2)) {
+            break; // ESC en la contrasena: se cancela el alta.
+        }
 
         if (duplicado || strlen(clave) == 0 || total_usuarios >= MAX_USUARIOS) {
             wattron(win, COLOR_PAIR(3) | A_BOLD);
@@ -298,6 +326,7 @@ static void formulario_nuevo_usuario(WINDOW *win) {
         strcpy(u->nombre, nombre);
         strcpy(u->clave, clave);
         strcpy(u->rol, rol);
+        u->activo = 1;
         total_usuarios++;
         guardar_usuario_en_archivo(u);
 
@@ -323,10 +352,106 @@ static void formulario_nuevo_usuario(WINDOW *win) {
     }
 }
 
+// Cantidad de administradores activos (para no dejar el sistema sin ninguno).
+static int admins_activos(void) {
+    int n = 0;
+    for (int i = 0; i < total_usuarios; i++) {
+        if (usuarios[i].activo && strcmp(usuarios[i].rol, ROLES[0]) == 0) n++;
+    }
+    return n;
+}
+
+// Edicion: el nombre de usuario no cambia (lo usan Horario y la bitacora).
+// Se puede cambiar la contrasena (vacia = mantener) y el rol.
+static void formulario_editar_usuario(WINDOW *win, int indice) {
+    Usuario *u = &usuarios[indice];
+    int es_propio = strcmp(u->nombre, sesion_activa) == 0;
+    char clave[21];
+
+    werase(win);
+    box(win, 0, 0);
+    wattron(win, COLOR_PAIR(1) | A_BOLD);
+    mvwprintw(win, 1, 3, "EDITAR USUARIO");
+    wattroff(win, COLOR_PAIR(1) | A_BOLD);
+    mvwhline(win, 2, 1, ACS_HLINE, 66);
+    mvwprintw(win, 4, 4, "Usuario         : %s  (no editable)", u->nombre);
+    mvwprintw(win, 6, 4, "Nueva contrasena:");
+    mvwprintw(win, 8, 4, "Rol actual      : %s", u->rol);
+    mvwhline(win, 11, 1, ACS_HLINE, 66);
+    wattron(win, COLOR_PAIR(3));
+    mvwprintw(win, 12, 3, "Vacio = mantener contrasena   [ESC] Cancelar");
+    wattroff(win, COLOR_PAIR(3));
+    wrefresh(win);
+
+    if (!ui_leer_campo(win, 6, 22, clave, 20, 2)) return;
+
+    char rol[16];
+    snprintf(rol, sizeof(rol), "%s", u->rol);
+    if (es_propio) {
+        // Evita que un administrador se quite a si mismo el acceso por error.
+        mvwprintw(win, 9, 4, "(No puedes cambiar tu propio rol.)");
+        wrefresh(win);
+    } else if (!elegir_rol(rol, sizeof(rol))) {
+        return;
+    }
+
+    if (strcmp(u->rol, ROLES[0]) == 0 && strcmp(rol, ROLES[0]) != 0 && u->activo && admins_activos() <= 1) {
+        ui_mensaje("NO PERMITIDO", "Debe quedar al menos un Administrador activo.");
+        return;
+    }
+
+    int cambio_clave = strlen(clave) > 0;
+    int cambio_rol = strcmp(rol, u->rol) != 0;
+    if (!cambio_clave && !cambio_rol) {
+        ui_mensaje("SIN CAMBIOS", "No se modifico ningun dato.");
+        return;
+    }
+
+    if (cambio_clave) snprintf(u->clave, sizeof(u->clave), "%s", clave);
+    if (cambio_rol)   snprintf(u->rol, sizeof(u->rol), "%s", rol);
+    guardar_todos_usuarios();
+
+    char detalle[96];
+    snprintf(detalle, sizeof(detalle), "Usuario editado: %s%s%s", u->nombre,
+             cambio_clave ? " (contrasena)" : "", cambio_rol ? " (rol)" : "");
+    if (cambio_rol) {
+        size_t len = strlen(detalle);
+        snprintf(detalle + len, sizeof(detalle) - len, " -> %s", rol);
+    }
+    auditoria_registrar(usuario_actual(), detalle);
+    ui_mensaje("USUARIO ACTUALIZADO", "Los cambios se guardaron correctamente.");
+}
+
+static void alternar_activo(int indice) {
+    Usuario *u = &usuarios[indice];
+
+    if (strcmp(u->nombre, sesion_activa) == 0) {
+        ui_mensaje("NO PERMITIDO", "No puedes desactivar tu propio usuario.");
+        return;
+    }
+    if (u->activo && strcmp(u->rol, ROLES[0]) == 0 && admins_activos() <= 1) {
+        ui_mensaje("NO PERMITIDO", "Debe quedar al menos un Administrador activo.");
+        return;
+    }
+
+    char titulo[48];
+    snprintf(titulo, sizeof(titulo), "%s A %s?", u->activo ? "DESACTIVAR" : "REACTIVAR", u->nombre);
+    const char *opciones[] = {u->activo ? "Si, desactivar (ya no podra entrar)" : "Si, reactivar", "No"};
+    if (ui_elegir_opcion(titulo, opciones, 2) != 0) return;
+
+    u->activo = !u->activo;
+    guardar_todos_usuarios();
+
+    char detalle[64];
+    snprintf(detalle, sizeof(detalle), "Usuario %s: %s", u->activo ? "reactivado" : "desactivado", u->nombre);
+    auditoria_registrar(usuario_actual(), detalle);
+}
+
 void modulo_usuarios(void) {
     cargar_usuarios();
 
     int inicio = 0;
+    int seleccion = 0;
     int tecla;
 
     while (1) {
@@ -340,6 +465,10 @@ void modulo_usuarios(void) {
         WINDOW *win = ui_ventana_centrada(alto, ancho);
         int visibles = alto - 10; if (visibles < 3) visibles = 3;
 
+        if (seleccion >= total_usuarios) seleccion = total_usuarios - 1;
+        if (seleccion < inicio) inicio = seleccion;
+        if (seleccion >= inicio + visibles) inicio = seleccion - visibles + 1;
+
         werase(win);
         box(win, 0, 0);
 
@@ -349,21 +478,26 @@ void modulo_usuarios(void) {
         mvwhline(win, 2, 1, ACS_HLINE, ancho - 2);
 
         wattron(win, A_BOLD);
-        mvwprintw(win, 3, 2, "%-20s %-16s %s", "USUARIO", "ROL", "SESION");
+        mvwprintw(win, 3, 2, "%-20s %-16s %-10s %s", "USUARIO", "ROL", "ESTADO", "SESION");
         wattroff(win, A_BOLD);
         mvwhline(win, 4, 1, ACS_HLINE, ancho - 2);
 
         int mostrados = 0;
         for (int i = inicio; i < total_usuarios && mostrados < visibles; i++, mostrados++) {
-            int activo = strcmp(usuarios[i].nombre, sesion_activa) == 0;
-            mvwprintw(win, 5 + mostrados, 2, "%-20s %-16s %s",
-                      usuarios[i].nombre, usuarios[i].rol, activo ? "* conectado" : "");
+            int conectado = strcmp(usuarios[i].nombre, sesion_activa) == 0;
+            char linea[96];
+            snprintf(linea, sizeof(linea), "%-20s %-16s %-10s %s", usuarios[i].nombre, usuarios[i].rol,
+                     usuarios[i].activo ? "Activo" : "INACTIVO", conectado ? "* conectado" : "");
+            attr_t estilo = (i == seleccion) ? UI_SELECCION : (usuarios[i].activo ? A_NORMAL : A_DIM);
+            wattron(win, estilo);
+            mvwprintw(win, 5 + mostrados, 2, "%-*.*s", ancho - 4, ancho - 4, linea);
+            wattroff(win, estilo);
         }
 
         mvwhline(win, alto - 4, 1, ACS_HLINE, ancho - 2);
         wattron(win, COLOR_PAIR(3));
-        mvwprintw(win, alto - 3, 3, "[Ctrl+N] Nuevo usuario (rol: Administrador u Operador)");
-        mvwprintw(win, alto - 2, 3, "Total registrados: %d   [Flechas] Desplazar   [ESC/Q] Volver", total_usuarios);
+        mvwprintw(win, alto - 3, 3, "[Ctrl+N] Nuevo   [E] Editar   [D] Desactivar/Reactivar   [ESC/Q] Volver");
+        mvwprintw(win, alto - 2, 3, "Total registrados: %d   Administradores activos: %d", total_usuarios, admins_activos());
         wattroff(win, COLOR_PAIR(3));
         wrefresh(win);
 
@@ -371,10 +505,14 @@ void modulo_usuarios(void) {
 
         if (tecla == CTRLN) {
             formulario_nuevo_usuario(win);
+        } else if (tecla == 'e' || tecla == 'E') {
+            formulario_editar_usuario(win, seleccion);
+        } else if (tecla == 'd' || tecla == 'D') {
+            alternar_activo(seleccion);
         } else if (tecla == KEY_DOWN) {
-            if (inicio + visibles < total_usuarios) inicio++;
+            if (seleccion < total_usuarios - 1) seleccion++;
         } else if (tecla == KEY_UP) {
-            if (inicio > 0) inicio--;
+            if (seleccion > 0) seleccion--;
         }
 
         delwin(win);

@@ -1,4 +1,6 @@
 #include <ncurses.h>
+#include <stdio.h>
+#include <string.h>
 #include "menu.h"
 #include "clientes.h"
 #include "usuarios.h"
@@ -10,6 +12,15 @@
 #include "configuracion.h"
 #include "horario.h"
 #include "ui.h"
+
+// Opciones reservadas al rol Administrador (indices del arreglo "opciones").
+// Operador: Espacios, Clientes, Suscripciones, Pagos y Reportes.
+static int requiere_admin(int opcion) {
+    return opcion == 0   // Usuarios
+        || opcion == 6   // Configuracion
+        || opcion == 7   // Horario
+        || opcion == 8;  // Auditoria
+}
 
 void mostrar_menu(void) {
     const char *opciones[] = {
@@ -26,13 +37,13 @@ void mostrar_menu(void) {
     };
 
     const char *descripciones[] = {
-        "Ctrl+N agrega un usuario (rol: Administrador u Operador).",
-        "Visualizacion de cajones. Ctrl+N nueva entrada, S salida.",
-        "Listado de clientes registrados. Ctrl+N agrega uno nuevo.",
-        "Ctrl+N: busca un cliente y asigna 1/3/5 meses o 1 año.",
-        "Pago de suscripciones. Ctrl+N busca una y registra el cobro.",
-        "Consultas de ingresos, ocupacion y estadisticas.",
-        "Ajuste de tarifas, cantidad de espacios y parametros.",
+        "Ctrl+N nuevo, E editar (clave/rol), D desactivar/reactivar.",
+        "Ctrl+N: entrada (suscriptor o casual por hora). S: salida.",
+        "Ctrl+N nuevo, E editar, D desactivar/reactivar.",
+        "Ctrl+N: nueva o renovacion; cobra el precio del plan.",
+        "Historial de cobros. Ctrl+N registra un cobro manual.",
+        "Ingresos de hoy, semana, mes e historico; ocupacion.",
+        "Espacios, tarifa casual y precios de los planes.",
         "Un usuario por dia completo. Tecla E para asignar/cambiar.",
         "Bitacora de todas las acciones realizadas en el sistema.",
         "Cerrar el programa."
@@ -67,6 +78,9 @@ void mostrar_menu(void) {
         wattron(win_header, COLOR_PAIR(1) | A_BOLD);
         mvwprintw(win_header, 1, 2, "%s", configuracion_nombre_sistema());
         wattroff(win_header, COLOR_PAIR(1) | A_BOLD);
+        char sesion[48];
+        snprintf(sesion, sizeof(sesion), "%s (%s)", usuario_actual(), usuario_rol_actual());
+        mvwprintw(win_header, 1, columnas - (int)strlen(sesion) - 3, "%s", sesion);
 
         // 2. Lista de opciones (izquierda)
         box(win_menu, 0, 0);
@@ -76,13 +90,12 @@ void mostrar_menu(void) {
         mvwhline(win_menu, 2, 1, ACS_HLINE, ancho_menu - 2);
 
         for (int i = 0; i < total_opciones; i++) {
-            if (i == seleccionado) {
-                wattron(win_menu, COLOR_PAIR(2) | A_BOLD);
-                mvwprintw(win_menu, 4 + i, 2, " %-*s ", ancho_menu - 6, opciones[i]);
-                wattroff(win_menu, COLOR_PAIR(2) | A_BOLD);
-            } else {
-                mvwprintw(win_menu, 4 + i, 2, " %-*s ", ancho_menu - 6, opciones[i]);
-            }
+            int bloqueada = requiere_admin(i) && !usuario_es_admin();
+            attr_t estilo = (i == seleccionado) ? (UI_SELECCION) : (bloqueada ? A_DIM : A_NORMAL);
+            wattron(win_menu, estilo);
+            mvwprintw(win_menu, 4 + i, 2, " %-*s ", ancho_menu - 6, opciones[i]);
+            if (bloqueada) mvwprintw(win_menu, 4 + i, ancho_menu - 6, "[A]");
+            wattroff(win_menu, estilo);
         }
 
         // 3. Panel informativo (derecha)
@@ -97,6 +110,14 @@ void mostrar_menu(void) {
         wattroff(win_panel, A_BOLD);
 
         mvwprintw(win_panel, 7, 3, "%.*s", ancho_panel - 6, descripciones[seleccionado]);
+
+        if (requiere_admin(seleccionado)) {
+            int permitido = usuario_es_admin();
+            wattron(win_panel, permitido ? COLOR_PAIR(1) : (COLOR_PAIR(3) | A_BOLD));
+            mvwprintw(win_panel, 9, 3, permitido ? "Acceso: solo Administrador."
+                                                 : "Acceso restringido: requiere rol Administrador.");
+            wattroff(win_panel, permitido ? COLOR_PAIR(1) : (COLOR_PAIR(3) | A_BOLD));
+        }
 
         // 4. Barra inferior de controles
         box(win_footer, 0, 0);
@@ -146,6 +167,14 @@ void mostrar_menu(void) {
         }
 
         if (!activar) {
+            continue;
+        }
+
+        if (requiere_admin(seleccionado) && !usuario_es_admin()) {
+            char detalle[64];
+            snprintf(detalle, sizeof(detalle), "Acceso denegado al modulo: %s", opciones[seleccionado] + 3);
+            auditoria_registrar(usuario_actual(), detalle);
+            ui_mensaje("ACCESO RESTRINGIDO", "Este modulo requiere el rol Administrador.");
             continue;
         }
 

@@ -23,17 +23,28 @@ void auditoria_registrar(const char *usuario, const char *accion) {
 }
 
 void modulo_auditoria(void) {
+    // Buffer circular: se conservan los ULTIMOS MAX_EVENTOS del archivo,
+    // asi la bitacora siempre muestra lo mas reciente aunque el log crezca.
     static char lineas[MAX_EVENTOS][MAX_LINEA];
-    int total = 0;
+    long leidas = 0;
+    char buffer[MAX_LINEA];
 
     FILE *f = fopen(ARCHIVO_AUDITORIA, "r");
     if (f) {
-        while (total < MAX_EVENTOS && fgets(lineas[total], MAX_LINEA, f)) {
-            lineas[total][strcspn(lineas[total], "\n")] = '\0';
-            total++;
+        while (fgets(buffer, sizeof(buffer), f)) {
+            if (!strchr(buffer, '\n') && !feof(f)) {
+                int c;  // linea mas larga que el buffer: descarta el resto
+                while ((c = fgetc(f)) != '\n' && c != EOF) { }
+            }
+            buffer[strcspn(buffer, "\n")] = '\0';
+            strcpy(lineas[leidas % MAX_EVENTOS], buffer);
+            leidas++;
         }
         fclose(f);
     }
+
+    int total = (leidas < MAX_EVENTOS) ? (int)leidas : MAX_EVENTOS;
+    int origen = (leidas < MAX_EVENTOS) ? 0 : (int)(leidas % MAX_EVENTOS); // evento mas antiguo
 
     int inicio = 0;
     int primera_vez = 1;
@@ -68,13 +79,13 @@ void modulo_auditoria(void) {
         } else {
             int mostrados = 0;
             for (int i = inicio; i < total && mostrados < visibles; i++, mostrados++) {
-                mvwprintw(win, 3 + mostrados, 2, "%.*s", ancho - 4, lineas[i]);
+                mvwprintw(win, 3 + mostrados, 2, "%.*s", ancho - 4, lineas[(origen + i) % MAX_EVENTOS]);
             }
         }
 
         mvwhline(win, alto - 3, 1, ACS_HLINE, ancho - 2);
         wattron(win, COLOR_PAIR(3));
-        mvwprintw(win, alto - 2, 2, "[Flechas] Desplazar   [ESC/Q] Volver al menu   (%d eventos)", total);
+        mvwprintw(win, alto - 2, 2, "[Flechas] Desplazar   [ESC/Q] Volver al menu   (ultimos %d de %ld eventos)", total, leidas);
         wattroff(win, COLOR_PAIR(3));
         wrefresh(win);
 

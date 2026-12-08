@@ -76,9 +76,9 @@ static int elegir_usuario(char *resultado, int max_len) {
         for (int i = 0; i < total_opciones; i++) {
             const char *texto = (i == 0) ? "(Sin asignar)" : nombres[i - 1];
             if (i == sel) {
-                wattron(pop, COLOR_PAIR(2) | A_BOLD);
+                wattron(pop, UI_SELECCION);
                 mvwprintw(pop, 3 + i, 2, " %-34s ", texto);
-                wattroff(pop, COLOR_PAIR(2) | A_BOLD);
+                wattroff(pop, UI_SELECCION);
             } else {
                 mvwprintw(pop, 3 + i, 2, " %-34s ", texto);
             }
@@ -149,9 +149,9 @@ void modulo_horario(void) {
         for (int i = 0; i < TOTAL_DIAS; i++) {
             const char *usuario = (asignado[i][0] != '\0') ? asignado[i] : "(Sin asignar)";
             if (i == seleccion) {
-                wattron(win, COLOR_PAIR(2) | A_BOLD);
+                wattron(win, UI_SELECCION);
                 mvwprintw(win, 5 + i, 2, " %-12s %-20s ", DIAS[i], usuario);
-                wattroff(win, COLOR_PAIR(2) | A_BOLD);
+                wattroff(win, UI_SELECCION);
             } else {
                 mvwprintw(win, 5 + i, 2, " %-12s %-20s ", DIAS[i], usuario);
             }

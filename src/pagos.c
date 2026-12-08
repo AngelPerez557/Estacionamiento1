@@ -2,7 +2,6 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
-#include <ctype.h>
 #include <time.h>
 #include "pagos.h"
 #include "suscripciones.h"
@@ -13,6 +12,7 @@
 #define ARCHIVO_PAGOS      "pagos.dat"
 #define MAX_PAGOS           500
 #define MAX_SUSCRIPCIONES_UI 200
+#define MONTO_MAXIMO         99999.99
 
 typedef struct {
     char identidad[20];
@@ -76,123 +76,80 @@ double pagos_total_recaudado(void) {
     return suma;
 }
 
+ResumenIngresos pagos_resumen_desde(const char *desde) {
+    cargar_pagos();
+    ResumenIngresos r = {0.0, 0.0, 0};
+    for (int i = 0; i < total_pagos; i++) {
+        // La fecha se guarda como "AAAA-MM-DD HH:MM:SS": basta comparar los 10 primeros caracteres.
+        if (desde[0] && strncmp(pagos[i].fecha, desde, 10) < 0) continue;
+        if (strcmp(pagos[i].tipo, "Casual") == 0) r.casuales += pagos[i].monto;
+        else                                      r.suscripciones += pagos[i].monto;
+        r.cobros++;
+    }
+    return r;
+}
+
 int pagos_total(void) {
     cargar_pagos();
     return total_pagos;
 }
 
-static int texto_contiene(const char *texto, const char *buscado) {
-    if (buscado[0] == '\0') return 1;
-
-    char t[64], b[64];
-    int i;
-    for (i = 0; texto[i] && i < 63; i++) t[i] = (char)tolower((unsigned char)texto[i]);
-    t[i] = '\0';
-    for (i = 0; buscado[i] && i < 63; i++) b[i] = (char)tolower((unsigned char)buscado[i]);
-    b[i] = '\0';
-
-    return strstr(t, b) != NULL;
-}
-
-// Buscador de suscripciones activas a las que se les quiere cobrar un pago.
+// Buscador de suscripciones VIGENTES a las que se les puede cobrar un pago.
+// Las vencidas no se listan: no se cobra sobre una suscripcion expirada.
 // Devuelve 1 si se eligio una (copiada en destino), 0 si se cancelo.
 static int elegir_suscripcion(SuscripcionResumen *destino) {
-    static SuscripcionResumen lista[MAX_SUSCRIPCIONES_UI];
-    int total_s = suscripciones_listar(lista, MAX_SUSCRIPCIONES_UI);
+    static SuscripcionResumen todas[MAX_SUSCRIPCIONES_UI];
+    static SuscripcionResumen vigentes[MAX_SUSCRIPCIONES_UI];
+    static char lineas[MAX_SUSCRIPCIONES_UI][UI_LINEA_MAX];
 
-    if (total_s == 0) {
-        WINDOW *aviso = ui_ventana_centrada(7, 58);
-        werase(aviso);
-        box(aviso, 0, 0);
-        wattron(aviso, COLOR_PAIR(3) | A_BOLD);
-        mvwprintw(aviso, 2, 3, "Primero registra una suscripcion (modulo Suscripciones).");
-        wattroff(aviso, COLOR_PAIR(3) | A_BOLD);
-        mvwprintw(aviso, 4, 3, "Presiona cualquier tecla para volver...");
-        wrefresh(aviso);
-        wgetch(aviso);
-        delwin(aviso);
+    int total_s = suscripciones_listar(todas, MAX_SUSCRIPCIONES_UI);
+    int n = 0;
+    for (int i = 0; i < total_s; i++) {
+        if (!suscripciones_fecha_vigente(todas[i].fecha_fin)) continue;
+        vigentes[n] = todas[i];
+        snprintf(lineas[n], UI_LINEA_MAX, "%-22.22s %-15s %-9s vence %s",
+                 vigentes[n].nombre, vigentes[n].identidad, vigentes[n].tipo, vigentes[n].fecha_fin);
+        n++;
+    }
+
+    if (n == 0) {
+        ui_mensaje("SIN SUSCRIPCIONES VIGENTES", "No hay suscripciones vigentes a las cuales cobrar.");
         return 0;
     }
 
-    char filtro[32] = "";
-    int indices[MAX_SUSCRIPCIONES_UI];
-    int total_filtrado = 0;
-    int sel = 0;
-    int tecla;
-    int confirmado = 0;
+    int elegido = ui_buscar_en_lista("BUSCAR SUSCRIPCION A COBRAR", lineas, n);
+    if (elegido < 0) return 0;
 
-    while (1) {
-        total_filtrado = 0;
-        for (int i = 0; i < total_s; i++) {
-            if (texto_contiene(lista[i].nombre, filtro) || texto_contiene(lista[i].identidad, filtro)) {
-                indices[total_filtrado++] = i;
-            }
-        }
-        if (sel >= total_filtrado) sel = (total_filtrado > 0) ? total_filtrado - 1 : 0;
+    *destino = vigentes[elegido];
+    return 1;
+}
 
-        int visibles = 10;
-        WINDOW *pop = ui_ventana_centrada(visibles + 7, 62);
+// Valida el monto: numero completo (rechaza "12abc"), mayor a 0, maximo
+// 2 decimales y por debajo de MONTO_MAXIMO. Devuelve NULL si es valido.
+static const char *validar_monto(const char *texto, double *monto) {
+    char *fin;
+    *monto = strtod(texto, &fin);
+    if (texto[0] == '\0' || fin == texto || *fin != '\0') return "El monto debe ser un numero (ej. 500 o 500.50).";
+    if (*monto <= 0)                                     return "El monto debe ser mayor a 0.";
+    if (*monto > MONTO_MAXIMO)                           return "El monto excede el maximo permitido (L. 99,999.99).";
+    const char *punto = strchr(texto, '.');
+    if (punto && strlen(punto + 1) > 2)                  return "El monto admite como maximo 2 decimales.";
+    return NULL;
+}
 
-        werase(pop);
-        box(pop, 0, 0);
-        wattron(pop, COLOR_PAIR(1) | A_BOLD);
-        mvwprintw(pop, 1, 2, "BUSCAR SUSCRIPCION A COBRAR");
-        wattroff(pop, COLOR_PAIR(1) | A_BOLD);
-        mvwhline(pop, 2, 1, ACS_HLINE, 60);
+int pagos_registrar(const char *identidad, const char *nombre, const char *tipo, double monto) {
+    cargar_pagos();
+    if (total_pagos >= MAX_PAGOS) return 0;
 
-        mvwprintw(pop, 3, 2, "Buscar: %s_", filtro);
-
-        for (int i = 0; i < total_filtrado && i < visibles; i++) {
-            SuscripcionResumen *s = &lista[indices[i]];
-            char linea[72];
-            snprintf(linea, sizeof(linea), "%-22.22s %-11s vence %s", s->nombre, s->tipo, s->fecha_fin);
-            if (i == sel) {
-                wattron(pop, COLOR_PAIR(2) | A_BOLD);
-                mvwprintw(pop, 5 + i, 2, "%-58s", linea);
-                wattroff(pop, COLOR_PAIR(2) | A_BOLD);
-            } else {
-                mvwprintw(pop, 5 + i, 2, "%s", linea);
-            }
-        }
-        if (total_filtrado == 0) {
-            mvwprintw(pop, 5, 2, "Sin coincidencias.");
-        }
-
-        wattron(pop, COLOR_PAIR(3));
-        mvwprintw(pop, visibles + 5, 2, "[Flechas] Mover [ENTER] Elegir [ESC] Cancelar");
-        wattroff(pop, COLOR_PAIR(3));
-        wrefresh(pop);
-
-        tecla = wgetch(pop);
-        delwin(pop);
-
-        if (tecla == KEY_UP) {
-            if (sel > 0) sel--;
-        } else if (tecla == KEY_DOWN) {
-            if (sel < total_filtrado - 1) sel++;
-        } else if (tecla == KEY_BACKSPACE || tecla == 127 || tecla == 8) {
-            size_t len = strlen(filtro);
-            if (len > 0) filtro[len - 1] = '\0';
-            sel = 0;
-        } else if (tecla == 10 || tecla == 13 || tecla == KEY_ENTER) {
-            if (total_filtrado > 0) confirmado = 1;
-            break;
-        } else if (tecla == TECLA_ESC) {
-            confirmado = 0;
-            break;
-        } else if (isprint(tecla) && strlen(filtro) < sizeof(filtro) - 1) {
-            size_t len = strlen(filtro);
-            filtro[len] = (char)tecla;
-            filtro[len + 1] = '\0';
-            sel = 0;
-        }
-    }
-
-    if (confirmado) {
-        *destino = lista[indices[sel]];
-    }
-
-    return confirmado;
+    Pago *p = &pagos[total_pagos];
+    snprintf(p->identidad, sizeof(p->identidad), "%s", identidad);
+    snprintf(p->nombre, sizeof(p->nombre), "%s", nombre);
+    snprintf(p->tipo, sizeof(p->tipo), "%s", tipo);
+    p->monto = monto;
+    obtener_fecha_actual(p->fecha, sizeof(p->fecha));
+    total_pagos++;
+    guardar_pago_en_archivo(p);
+    return 1;
 }
 
 static void formulario_nuevo_pago(WINDOW *win) {
@@ -201,56 +158,51 @@ static void formulario_nuevo_pago(WINDOW *win) {
         return;
     }
 
-    char monto_txt[12];
-
-    werase(win);
-    box(win, 0, 0);
-    wattron(win, COLOR_PAIR(1) | A_BOLD);
-    mvwprintw(win, 1, 3, "PAGO DE SUSCRIPCION");
-    wattroff(win, COLOR_PAIR(1) | A_BOLD);
-    mvwhline(win, 2, 1, ACS_HLINE, 66);
-
-    mvwprintw(win, 4, 4, "Cliente      : %s", s.nombre);
-    mvwprintw(win, 6, 4, "Suscripcion  : %s (vence %s)", s.tipo, s.fecha_fin);
-    mvwprintw(win, 8, 4, "Monto L.     :");
-
-    mvwhline(win, 11, 1, ACS_HLINE, 66);
-    wattron(win, COLOR_PAIR(3));
-    mvwprintw(win, 12, 3, "[ENTER] Registrar pago");
-    wattroff(win, COLOR_PAIR(3));
-    wrefresh(win);
-
-    ui_leer_campo(win, 8, 19, monto_txt, 10, 0);
-    double monto = atof(monto_txt);
-
-    if (monto <= 0) {
-        wattron(win, COLOR_PAIR(3) | A_BOLD);
-        mvwprintw(win, 10, 4, "El monto debe ser mayor a 0.");
-        wattroff(win, COLOR_PAIR(3) | A_BOLD);
-        mvwprintw(win, 12, 3, "Presiona cualquier tecla para volver al listado...");
-        wrefresh(win);
-        wgetch(win);
-        return;
-    }
-
     if (total_pagos >= MAX_PAGOS) {
-        mvwprintw(win, 10, 4, "Limite de pagos alcanzado.");
-        wrefresh(win);
-        wgetch(win);
+        ui_mensaje("LIMITE ALCANZADO", "Limite de pagos alcanzado.");
         return;
     }
 
-    Pago *p = &pagos[total_pagos];
-    strncpy(p->identidad, s.identidad, sizeof(p->identidad) - 1);
-    strncpy(p->nombre, s.nombre, sizeof(p->nombre) - 1);
-    strncpy(p->tipo, s.tipo, sizeof(p->tipo) - 1);
-    p->monto = monto;
-    obtener_fecha_actual(p->fecha, sizeof(p->fecha));
-    total_pagos++;
-    guardar_pago_en_archivo(p);
+    char monto_txt[12];
+    double monto = 0.0;
+    const char *error = NULL;
+
+    while (1) {
+        werase(win);
+        box(win, 0, 0);
+        wattron(win, COLOR_PAIR(1) | A_BOLD);
+        mvwprintw(win, 1, 3, "PAGO DE SUSCRIPCION");
+        wattroff(win, COLOR_PAIR(1) | A_BOLD);
+        mvwhline(win, 2, 1, ACS_HLINE, 66);
+
+        mvwprintw(win, 4, 4, "Cliente      : %.40s", s.nombre);
+        mvwprintw(win, 6, 4, "Suscripcion  : %s (vence %s)", s.tipo, s.fecha_fin);
+        mvwprintw(win, 8, 4, "Monto L.     :");
+
+        if (error) {
+            wattron(win, COLOR_PAIR(3) | A_BOLD);
+            mvwprintw(win, 10, 4, "%s", error);
+            wattroff(win, COLOR_PAIR(3) | A_BOLD);
+        }
+
+        mvwhline(win, 11, 1, ACS_HLINE, 66);
+        wattron(win, COLOR_PAIR(3));
+        mvwprintw(win, 12, 3, "[ENTER] Registrar pago   [ESC] Cancelar");
+        wattroff(win, COLOR_PAIR(3));
+        wrefresh(win);
+
+        if (!ui_leer_campo(win, 8, 19, monto_txt, 10, 0)) {
+            return; // ESC: se cancela el cobro
+        }
+
+        error = validar_monto(monto_txt, &monto);
+        if (!error) break;
+    }
+
+    pagos_registrar(s.identidad, s.nombre, s.tipo, monto);
 
     char detalle[96];
-    snprintf(detalle, sizeof(detalle), "Pago de suscripcion: %s - %s - L.%.2f", s.nombre, s.tipo, monto);
+    snprintf(detalle, sizeof(detalle), "Pago de suscripcion: %.30s - %s - L.%.2f", s.nombre, s.tipo, monto);
     auditoria_registrar(usuario_actual(), detalle);
 
     werase(win);
@@ -259,7 +211,7 @@ static void formulario_nuevo_pago(WINDOW *win) {
     mvwprintw(win, 1, 3, "PAGO REGISTRADO CORRECTAMENTE");
     wattroff(win, COLOR_PAIR(1) | A_BOLD);
     mvwhline(win, 2, 1, ACS_HLINE, 66);
-    mvwprintw(win, 5, 5, "Cliente     : %s", s.nombre);
+    mvwprintw(win, 5, 5, "Cliente     : %.40s", s.nombre);
     mvwprintw(win, 7, 5, "Suscripcion : %s", s.tipo);
     mvwprintw(win, 9, 5, "Monto       : L. %.2f", monto);
     mvwhline(win, 11, 1, ACS_HLINE, 66);
@@ -291,7 +243,7 @@ void modulo_pagos(void) {
         box(win, 0, 0);
 
         wattron(win, COLOR_PAIR(1) | A_BOLD);
-        mvwprintw(win, 1, 3, "MODULO DE PAGOS - PAGOS DE SUSCRIPCION");
+        mvwprintw(win, 1, 3, "MODULO DE PAGOS - SUSCRIPCIONES Y CASUALES");
         wattroff(win, COLOR_PAIR(1) | A_BOLD);
         mvwhline(win, 2, 1, ACS_HLINE, ancho - 2);
 
@@ -312,7 +264,7 @@ void modulo_pagos(void) {
 
         mvwhline(win, alto - 4, 1, ACS_HLINE, ancho - 2);
         wattron(win, COLOR_PAIR(3));
-        mvwprintw(win, alto - 3, 3, "[Ctrl+N] Cobrar suscripcion (busca al cliente)   [Flechas] Desplazar");
+        mvwprintw(win, alto - 3, 3, "[Ctrl+N] Cobro manual a suscripcion vigente   [Flechas] Desplazar");
         mvwprintw(win, alto - 2, 3, "Total recaudado: L. %.2f (%d pagos)   [ESC/Q] Volver",
                   pagos_total_recaudado(), total_pagos);
         wattroff(win, COLOR_PAIR(3));

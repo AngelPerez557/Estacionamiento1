@@ -1,6 +1,7 @@
 #include <ncurses.h>
 #include <string.h>
 #include <ctype.h>
+#include <time.h>
 #include "ui.h"
 
 void ui_dimensiones(int *filas, int *columnas) {
@@ -44,24 +45,39 @@ WINDOW *ui_ventana_centrada(int alto, int ancho) {
     return win;
 }
 
-void ui_leer_campo(WINDOW *win, int y, int x, char *buffer, int max_len, int modo) {
+// Nucleo comun de ui_leer_campo / ui_editar_campo.
+// "conservar" = 1 mantiene el texto que ya trae el buffer.
+static int leer_campo_interno(WINDOW *win, int y, int x, char *buffer, int max_len, int modo, int conservar) {
     int pos = 0;
     int ch;
+    int confirmado = 0;
 
-    memset(buffer, 0, max_len + 1);
+    if (conservar) {
+        buffer[max_len] = '\0';           // recorta si el valor precargado es mas largo
+        pos = (int)strlen(buffer);
+    } else {
+        memset(buffer, 0, max_len + 1);
+    }
     curs_set(1);
 
+    // Dibuja la caja del campo y el valor inicial (si lo hay).
     wattron(win, COLOR_PAIR(2));
     for (int i = 0; i < max_len; i++) {
-        mvwaddch(win, y, x + i, ' ');
+        char c = (i < pos) ? (modo == 2 ? '*' : buffer[i]) : ' ';
+        mvwaddch(win, y, x + i, c);
     }
-    wmove(win, y, x);
+    wmove(win, y, x + pos);
     wrefresh(win);
 
     while (1) {
         ch = wgetch(win);
 
         if (ch == 10 || ch == 13 || ch == KEY_ENTER) {
+            confirmado = 1;
+            break;
+        } else if (ch == TECLA_ESC) {
+            buffer[0] = '\0';
+            confirmado = 0;
             break;
         } else if (ch == KEY_BACKSPACE || ch == 127 || ch == 8) {
             if (pos > 0) {
@@ -71,6 +87,8 @@ void ui_leer_campo(WINDOW *win, int y, int x, char *buffer, int max_len, int mod
                 wmove(win, y, x + pos);
                 wrefresh(win);
             }
+        } else if (ch == ';') {
+            continue; // separador de los .dat: nunca se guarda en un campo
         } else if (isprint(ch) && pos < max_len) {
             char c = (modo == 1) ? (char)toupper(ch) : (char)ch;
             buffer[pos++] = c;
@@ -82,4 +100,168 @@ void ui_leer_campo(WINDOW *win, int y, int x, char *buffer, int max_len, int mod
 
     wattroff(win, COLOR_PAIR(2));
     curs_set(0);
+    return confirmado;
+}
+
+int ui_leer_campo(WINDOW *win, int y, int x, char *buffer, int max_len, int modo) {
+    return leer_campo_interno(win, y, x, buffer, max_len, modo, 0);
+}
+
+int ui_editar_campo(WINDOW *win, int y, int x, char *buffer, int max_len, int modo) {
+    return leer_campo_interno(win, y, x, buffer, max_len, modo, 1);
+}
+
+int ui_buscar_en_lista(const char *titulo, char (*lineas)[UI_LINEA_MAX], int total) {
+    enum { VISIBLES = 10, ANCHO = 70 };
+    static int indices[1000];
+    if (total > 1000) total = 1000;
+
+    char filtro[32] = "";
+    int sel = 0;          // posicion dentro de la lista filtrada
+    int inicio = 0;       // primera fila visible (desplazamiento)
+    int resultado = -1;
+
+    while (1) {
+        int filtrados = 0;
+        for (int i = 0; i < total; i++) {
+            if (ui_texto_contiene(lineas[i], filtro)) indices[filtrados++] = i;
+        }
+        if (sel >= filtrados) sel = (filtrados > 0) ? filtrados - 1 : 0;
+        if (sel < inicio) inicio = sel;
+        if (sel >= inicio + VISIBLES) inicio = sel - VISIBLES + 1;
+
+        WINDOW *pop = ui_ventana_centrada(VISIBLES + 7, ANCHO);
+        werase(pop);
+        box(pop, 0, 0);
+        wattron(pop, COLOR_PAIR(1) | A_BOLD);
+        mvwprintw(pop, 1, 2, "%s", titulo);
+        wattroff(pop, COLOR_PAIR(1) | A_BOLD);
+        mvwhline(pop, 2, 1, ACS_HLINE, ANCHO - 2);
+        mvwprintw(pop, 3, 2, "Buscar: %s_", filtro);
+
+        if (filtrados == 0) {
+            mvwprintw(pop, 5, 2, "Sin coincidencias.");
+        }
+        for (int i = 0; i < VISIBLES && inicio + i < filtrados; i++) {
+            int fila = inicio + i;
+            if (fila == sel) wattron(pop, UI_SELECCION);
+            mvwprintw(pop, 5 + i, 2, "%-*.*s", ANCHO - 4, ANCHO - 4, lineas[indices[fila]]);
+            if (fila == sel) wattroff(pop, UI_SELECCION);
+        }
+
+        wattron(pop, COLOR_PAIR(3));
+        mvwprintw(pop, VISIBLES + 5, 2, "[Flechas] Mover  [ENTER] Elegir  [ESC] Cancelar  (%d/%d)",
+                  filtrados, total);
+        wattroff(pop, COLOR_PAIR(3));
+        wrefresh(pop);
+
+        int tecla = wgetch(pop);
+        delwin(pop);
+
+        if (tecla == KEY_UP) {
+            if (sel > 0) sel--;
+        } else if (tecla == KEY_DOWN) {
+            if (sel < filtrados - 1) sel++;
+        } else if (tecla == KEY_BACKSPACE || tecla == 127 || tecla == 8) {
+            size_t len = strlen(filtro);
+            if (len > 0) filtro[len - 1] = '\0';
+            sel = inicio = 0;
+        } else if (tecla == 10 || tecla == 13 || tecla == KEY_ENTER) {
+            if (filtrados > 0) resultado = indices[sel];
+            break;
+        } else if (tecla == TECLA_ESC) {
+            break;
+        } else if (tecla != ';' && isprint(tecla) && strlen(filtro) < sizeof(filtro) - 1) {
+            size_t len = strlen(filtro);
+            filtro[len] = (char)tecla;
+            filtro[len + 1] = '\0';
+            sel = inicio = 0;
+        }
+    }
+
+    return resultado;
+}
+
+int ui_elegir_opcion(const char *titulo, const char *opciones[], int total) {
+    int sel = 0;
+    while (1) {
+        WINDOW *pop = ui_ventana_centrada(total + 6, 48);
+        werase(pop);
+        box(pop, 0, 0);
+        wattron(pop, COLOR_PAIR(1) | A_BOLD);
+        mvwprintw(pop, 1, 2, "%s", titulo);
+        wattroff(pop, COLOR_PAIR(1) | A_BOLD);
+        mvwhline(pop, 2, 1, ACS_HLINE, 46);
+
+        for (int i = 0; i < total; i++) {
+            if (i == sel) wattron(pop, UI_SELECCION);
+            mvwprintw(pop, 3 + i, 2, " %-42.42s ", opciones[i]);
+            if (i == sel) wattroff(pop, UI_SELECCION);
+        }
+
+        wattron(pop, COLOR_PAIR(3));
+        mvwprintw(pop, total + 4, 2, "[ENTER] Elegir   [ESC] Cancelar");
+        wattroff(pop, COLOR_PAIR(3));
+        wrefresh(pop);
+
+        int tecla = wgetch(pop);
+        delwin(pop);
+
+        if (tecla == KEY_UP)                                   sel = (sel == 0) ? total - 1 : sel - 1;
+        else if (tecla == KEY_DOWN)                            sel = (sel == total - 1) ? 0 : sel + 1;
+        else if (tecla == 10 || tecla == 13 || tecla == KEY_ENTER) return sel;
+        else if (tecla == TECLA_ESC)                           return -1;
+    }
+}
+
+void ui_mensaje(const char *titulo, const char *texto) {
+    int ancho = (int)strlen(texto) + 8;
+    if (ancho < 46) ancho = 46;
+    if (ancho > 76) ancho = 76;
+
+    WINDOW *pop = ui_ventana_centrada(8, ancho);
+    werase(pop);
+    box(pop, 0, 0);
+    wattron(pop, COLOR_PAIR(1) | A_BOLD);
+    mvwprintw(pop, 1, 3, "%s", titulo);
+    wattroff(pop, COLOR_PAIR(1) | A_BOLD);
+    mvwhline(pop, 2, 1, ACS_HLINE, ancho - 2);
+    wattron(pop, COLOR_PAIR(3) | A_BOLD);
+    mvwprintw(pop, 4, 3, "%.*s", ancho - 6, texto);
+    wattroff(pop, COLOR_PAIR(3) | A_BOLD);
+    mvwprintw(pop, 6, 3, "Presiona cualquier tecla para continuar...");
+    wrefresh(pop);
+    wgetch(pop);
+    delwin(pop);
+}
+
+int ui_texto_contiene(const char *texto, const char *buscado) {
+    if (buscado[0] == '\0') return 1;
+
+    char t[UI_LINEA_MAX], b[UI_LINEA_MAX];
+    int i;
+    for (i = 0; texto[i] && i < UI_LINEA_MAX - 1; i++) t[i] = (char)tolower((unsigned char)texto[i]);
+    t[i] = '\0';
+    for (i = 0; buscado[i] && i < UI_LINEA_MAX - 1; i++) b[i] = (char)tolower((unsigned char)buscado[i]);
+    b[i] = '\0';
+
+    return strstr(t, b) != NULL;
+}
+
+int ui_dividir_campos(char *linea, char **campos, int max) {
+    int n = 0;
+    char *p = linea;
+    while (n < max) {
+        campos[n++] = p;
+        char *sep = strchr(p, ';');
+        if (!sep) break;
+        *sep = '\0';
+        p = sep + 1;
+    }
+    return n;
+}
+
+void ui_fecha_hoy(char *destino) {
+    time_t ahora = time(NULL);
+    strftime(destino, 11, "%Y-%m-%d", localtime(&ahora));
 }

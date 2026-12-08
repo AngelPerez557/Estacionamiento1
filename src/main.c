@@ -44,11 +44,16 @@ int main(void) {
     noecho();
     curs_set(0);
     keypad(stdscr, TRUE);
+#ifdef NCURSES_VERSION
+    set_escdelay(25); // ESC responde al instante (por defecto ncurses espera ~1 s)
+#endif
 
     if (has_colors()) {
         start_color();
         init_pair(1, COLOR_CYAN, COLOR_BLACK);
-        init_pair(2, COLOR_BLACK, COLOR_CYAN);
+        // Seleccion: letra negra sobre fondo claro. Si la terminal tiene 16+
+        // colores se usa el cian brillante (COLOR_CYAN + 8) para mas contraste.
+        init_pair(2, COLOR_BLACK, (COLORS >= 16) ? COLOR_CYAN + 8 : COLOR_CYAN);
         init_pair(3, COLOR_YELLOW, COLOR_BLACK);
     }
 

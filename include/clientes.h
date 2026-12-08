@@ -12,7 +12,12 @@ typedef struct {
     char placa[12];
 } ClienteResumen;
 
-// Copia hasta "max" clientes registrados en "destino" y devuelve cuantos copio.
+// Busca un cliente por identidad. Devuelve 1 si existe (y lo copia en
+// "destino" si no es NULL), 0 si no existe.
+int clientes_buscar(const char *identidad, ClienteResumen *destino);
+
+// Copia hasta "max" clientes ACTIVOS en "destino" y devuelve cuantos copio
+// (los desactivados no reciben suscripciones ni entradas nuevas).
 // Usado por otros modulos (Suscripciones) para ofrecer un buscador de clientes.
 int clientes_listar(ClienteResumen *destino, int max);
 
